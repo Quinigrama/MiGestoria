@@ -125,3 +125,54 @@ dialog::backdrop{background:rgba(22,33,42,.5)}
 .dlg{padding:20px}
 .dlg h2{font-size:22px;margin-bottom:10px}
 .dlg .acciones{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+
+/* ---------- Fase 3: subir documentos y editar ---------- */
+.soltar{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;border:2px dashed var(--accent);border-radius:14px;padding:22px 16px;margin-top:10px;background:var(--accent-soft);cursor:pointer}
+.soltar.encima{background:#c9dde7;border-style:solid}
+.soltar .icono{font-size:34px;line-height:1}
+.soltar .muted{font-size:14px;max-width:560px}
+.log{list-style:none;margin:10px 0 0;padding:0;font-size:15px}
+.log li{padding:8px 10px;border-radius:8px;margin-top:6px;background:var(--refund-soft)}
+.log li.bad{background:var(--pay-soft)}
+.log li.skip{background:var(--warn-soft)}
+.log .a{color:var(--accent);font-weight:600}
+.tit-fila{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cuenta{font-family:var(--f-num);font-size:14px;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:1px 9px;vertical-align:middle}
+.tabla-scroll{overflow-x:auto;margin-top:10px;-webkit-overflow-scrolling:touch}
+table.nominas{border-collapse:collapse;width:100%;min-width:560px;font-size:15px}
+.nominas th{text-align:left;font-size:13px;color:var(--muted);font-weight:600;padding:6px}
+.nominas td{padding:4px 6px;border-top:1px solid #E6ECEA;vertical-align:middle}
+.nominas tfoot th{color:var(--ink);border-top:2px solid var(--line);text-align:right}
+.nominas tfoot th:first-child{text-align:left}
+.nominas input,.nominas select{font:inherit;font-family:var(--f-num);width:100%;min-width:90px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;text-align:right}
+.nominas select{font-family:var(--f-body);text-align:left;min-width:110px}
+.nominas .extra{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-top:2px}
+.nominas .extra input{width:auto;min-width:0}
+.nominas .arch{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--muted)}
+.x{border:0;background:none;font-size:18px;padding:6px;min-width:36px;min-height:36px;border-radius:8px}
+.x:hover{background:var(--pay-soft)}
+.check{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:15px}
+.form-cert,.campos{display:grid;gap:10px;margin-top:12px}
+@media (min-width:640px){.form-cert{grid-template-columns:repeat(2,1fr)}.campos{grid-template-columns:repeat(2,1fr)}}
+.form-cert label,.campos label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+.form-cert input,.campos input,.campos select{font:inherit;font-size:16px;color:var(--ink);padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.campos input{font-family:var(--f-num)}
+.campos input[readonly]{background:var(--bg);color:var(--muted)}
+.editar{border-top:1px dashed var(--line);padding:12px 16px 16px;background:#F8FAF9}
+/* Nóminas en el móvil: cada una como una ficha (mes arriba y las tres cifras debajo) */
+@media (max-width:640px){
+  table.nominas{min-width:0}
+  .nominas thead{display:none}
+  .nominas tbody tr{display:grid;grid-template-columns:repeat(3,1fr) auto;gap:6px;padding:10px 0;border-top:1px solid #E6ECEA}
+  .nominas tbody td{border:0;padding:0}
+  .nominas tbody td:first-child{grid-column:1 / 4;display:flex;align-items:center;gap:10px}
+  .nominas tbody td:first-child select{width:auto}
+  .nominas tbody td.arch{grid-column:4;grid-row:1;max-width:none;align-self:center;font-size:0}
+  .nominas tbody td.arch::before{content:"📄";font-size:16px}
+  .nominas tbody td:last-child{grid-column:4;grid-row:2;align-self:end}
+  .nominas tbody td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted)}
+  .nominas input{min-width:0;padding:6px}
+  .nominas tfoot tr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .nominas tfoot th:first-child{grid-column:1 / 4;padding-bottom:0}
+  .nominas tfoot th[colspan]{display:none}
+}

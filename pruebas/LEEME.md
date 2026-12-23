@@ -3,12 +3,14 @@
 Sirven para comprobar, antes de publicar cada cambio, que **los resultados no se mueven ni un céntimo**.
 Las copias de seguridad y las fotos llevan datos personales: se guardan fuera del repositorio (el `.gitignore` lo impide).
 
-Necesitan Node y `npm i jsdom` en esta carpeta.
+Necesitan Node y `npm i jsdom pdfjs-dist@3.11.174 xlsx@0.18.5` en esta carpeta, y `pip install reportlab pypdf` para `hacer-pdfs.py`.
 
 | Herramienta | Qué hace |
 |---|---|
 | `foto.cjs` | Saca una «foto» de todos los cálculos de Mi Renta y Mi Alquiler con unas copias de seguridad. |
 | `comparar.cjs` | Compara dos fotos y avisa de cualquier diferencia de más de medio céntimo. |
+| `hacer-pdfs.py` | Rehace en PDF las nóminas de un año desde la copia de Mi Renta (más una protegida y un certificado de prueba). La carpeta que crea lleva datos personales. |
+| `probar-subida.cjs` | Sube esos PDF con los lectores de Mi Gestoría y comprueba que salen las mismas nóminas y el mismo resultado, que no se duplican, la contraseña y el certificado de otro año. |
 | `probar-app.cjs` | Abre Mi Gestoría en un navegador simulado con esas copias, entra en cada declarante y ejercicio, y compara el resultado con la foto. |
 
 ```bash

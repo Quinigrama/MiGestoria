@@ -5,7 +5,7 @@
 // =====================================================================
 (function () {
 "use strict";
-const { MotorIRPF:Motor, MGDatos:Datos, MGApartados:Ap } = window;
+const { MotorIRPF:Motor, MGDatos:Datos, MGApartados:Ap, MGLectores:Lec } = window;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 // Formato español siempre con punto de miles (Intl no lo pone en números de 4 cifras)
@@ -86,7 +86,7 @@ function actualizar(){
   if (!r && !a){ $("#f-copias").click(); return; }
   D = Datos.construir(r, a, D); Datos.guardar(D);
   pintarInicio();
-  $("#msg-traer").innerHTML = `<div class="aviso ok">✓ Datos actualizados desde este navegador.</div>`;
+  $("#msg-traer").innerHTML = `<div class="aviso ok">✓ Datos actualizados desde este navegador.${D.conservados?.length ? ` Se han mantenido como estaban aquí (porque los cambiaste en Mi Gestoría): ${esc(D.conservados.join(", "))}.` : ""}</div>`;
 }
 
 // Copias de seguridad elegidas a mano (una o las dos)
@@ -113,7 +113,8 @@ $("#f-copias").addEventListener("change", async ev => {
 // ---------------------------------------------------------------- dentro de una declaración
 function entrar(id, anio){
   sel.decl = D.declaraciones.find(x => x.id === id); sel.anio = +anio;
-  D.ultima = { decl:id, anio:sel.anio }; Datos.guardar(D);
+  D.ultima = { decl:id, anio:sel.anio }; Datos.guardar(D); ultimoLog = "";
+  if (!sel.decl.anios[sel.anio] && sel.tab === "declaracion") sel.tab = "documentos";
   $("#inicio").hidden = true; $("#app").hidden = false;
   pintarApp(); window.scrollTo(0, 0);
 }
@@ -129,12 +130,15 @@ function pintarApp(){
   $("#anio").textContent = "Renta " + sel.anio;
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.tab === sel.tab));
   const { datos, c } = calculo();
-  const vista = $("#vista");
+  const vista = $("#vista"), foco = document.activeElement?.id, abiertos = [...vista.querySelectorAll(".ap[open]")].map(d => d.id), y0 = window.scrollY;
   if (sel.tab === "declaracion") vista.innerHTML = vistaDeclaracion(datos, c);
   else if (sel.tab === "documentos") vista.innerHTML = vistaDocumentos(datos, c);
   else vista.innerHTML = vistaAlquileres();
   // En PC se ven todos los apartados abiertos; en el móvil, plegados para no hacer scroll infinito
   if (window.matchMedia?.("(min-width:900px)").matches) vista.querySelectorAll(".ap").forEach(d => d.open = true);
+  abiertos.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
+  if (foco && document.getElementById(foco)){ document.getElementById(foco).focus({ preventScroll:true }); window.scrollTo(0, y0); }
+  conectarEdicion(vista); conectarDocumentos(vista);
   vista.querySelectorAll(".ap-link").forEach(b => b.onclick = () => { const d = document.getElementById("ap-" + b.dataset.ap); d.open = true; d.scrollIntoView({ behavior:"smooth" }); });
   pintarBarra(datos, c);
 }
@@ -145,7 +149,7 @@ function totalAp(id, c){
 
 function vistaDeclaracion(datos, c){
   let aviso = "";
-  if (!datos) aviso = `<div class="aviso">Todavía no hay datos de <b>${esc(sel.decl.nombre)}</b> para ${sel.anio}. ${sel.decl.enlaces.miAlquiler && !sel.decl.enlaces.miRenta ? "Sus alquileres ya están en la pestaña 🏠 Alquileres; en la fase 4 pasarán aquí solos." : "Sube sus documentos en Mi Renta y pulsa «Actualizar» al elegir declarante."}</div>`;
+  if (!datos) aviso = `<div class="aviso">Todavía no hay datos de <b>${esc(sel.decl.nombre)}</b> para ${sel.anio}. ${sel.decl.enlaces.miAlquiler && !sel.decl.enlaces.miRenta ? "Sus alquileres ya están en la pestaña 🏠 Alquileres; en la fase 4 pasarán aquí solos." : "Sube sus documentos en la pestaña 📥 Documentos."}</div>`;
   else if (c.proj?.meses && !c.cert) aviso = `<div class="aviso">${c.proj.meses === 1 ? "Falta 1 nómina" : `Faltan ${c.proj.meses} nóminas`} de ${sel.anio}: se han estimado con la media de las que hay. Con el certificado de la empresa la cifra será exacta.</div>`;
   const indice = Ap.APARTADOS.map(a => `<button class="ap-link" data-ap="${a.id}"><span class="l">${a.letra}</span><span class="t">${esc(a.titulo)}</span><span class="v">${nf.format(totalAp(a.id, c) || 0)}</span></button>`).join("");
   const aps = Ap.APARTADOS.map(a => {
@@ -159,26 +163,202 @@ function vistaDeclaracion(datos, c){
         <span class="v num${f.v < 0 ? " neg" : ""}">${eur(f.v || 0)}</span></div>`;
     }).join("");
     return `<details class="ap" id="ap-${a.id}"${a.id === "liquidacion" ? " open" : ""}>
-      <summary><span class="letra">${a.letra}</span><span><h2>${esc(a.titulo)}</h2><span class="orig">${esc(a.origen)}</span></span>
+      <summary id="s-${a.id}"><span class="letra">${a.letra}</span><span><h2>${esc(a.titulo)}</h2><span class="orig">${esc(a.origen)}</span></span>
         <span class="tot">${eur(totalAp(a.id, c) || 0)}</span><span class="mas" aria-hidden="true">›</span></summary>
-      <div class="filas">${filas}</div></details>`;
+      <div class="filas">${filas}</div>${editorDe(a.id, datos, c)}</details>`;
   }).join("");
   return `${aviso}<div class="decl-layout"><nav class="indice" aria-label="Apartados">${indice}</nav><div>${aps}
-    <p class="muted" style="font-size:14px">Las casillas con «—» aún no tienen el número comprobado en el Manual de Renta; se completan en la siguiente fase. Las cifras son las mismas que calcula Mi Renta.</p></div></div>`;
+    <p class="muted" style="font-size:14px">Las casillas con «—» aún no tienen el número comprobado en el Manual de Renta; se irán completando. Las cifras se calculan igual que en Mi Renta.</p></div></div>`;
 }
 
+// ---------------------------------------------------------------- guardar cambios de un ejercicio
+// Todo lo que se sube o se cambia aquí queda marcado: «Actualizar desde Mi Renta» ya no lo pisa.
+function guardarAnios(nuevos){
+  for (const [y, d] of Object.entries(nuevos)){ sel.decl.anios[y] = d; (sel.decl.editado ||= {})[y] = Date.now(); }
+  Datos.guardar(D);
+  // Se repinta un instante después, cuando el foco ya ha pasado al siguiente campo (así se puede seguir con el tabulador)
+  setTimeout(pintarApp, 0);
+}
+function cambiar(fn){ guardarAnios({ [sel.anio]:Lec.editar(sel.decl.anios[sel.anio], sel.anio, fn) }); }
+const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+const dinero = v => v == null || v === "" ? "" : nf.format(v);
+
+// ---------------------------------------------------------------- 📥 Documentos
 function vistaDocumentos(datos, c){
-  const nom = (datos?.rows || []).length, certs = c.certs || [], ext = (datos?.bank?.files || []);
-  return `<div class="tarjeta"><h2>📥 Documentos de ${esc(sel.decl.nombre)} · ${sel.anio}</h2>
-    <p class="muted">De momento los documentos se siguen subiendo en Mi Renta y Mi Alquiler; aquí ves lo que ya hay. En la fase 3 se subirán directamente aquí, igual de fácil: arrastrar y listo.</p>
-    <ul class="lista">
-      <li><span>🧾 Nóminas</span><b class="num">${nom}</b></li>
-      <li><span>📄 Certificado de retenciones de la empresa</span><b>${certs.length ? esc(certs.map(x => x.pagador).join(", ")) : "—"}</b></li>
-      <li><span>🏦 Extractos de bancos y brókers</span><b class="num">${ext.length}</b></li>
-      <li><span>🏠 Inmuebles con datos de Mi Alquiler</span><b class="num">${(c.inms || []).length}</b></li>
-    </ul></div>
-    <div class="tarjeta"><h2>Apps de origen</h2><p class="muted" style="margin:0">Abrir para subir documentos y luego volver aquí y pulsar «Actualizar».</p>
-      <div class="chips" style="margin-top:10px"><a class="btn" href="../MiRenta/">Mi Renta ↗</a><a class="btn" href="../MiAlquiler/">Mi Alquiler ↗</a></div></div>`;
+  const d = datos || Lec.vacio(), rows = d.rows || [], certs = c.certs || [], files = d.bank?.files || [];
+  const ventas = (d.settings?.ventas || []).filter(v => v.src === "FIFO"), pat = d.settings?.patDocs || [];
+  const nomin = rows.map(r => `<tr>
+      <td><select id="n-mes-${r.id}" data-nom="${r.id}" data-k="mes" aria-label="Mes"><option value="">—</option>${MESES.map((m, i) => `<option value="${i}"${r.mes === i ? " selected" : ""}>${m}</option>`).join("")}</select>
+        <label class="extra"><input type="checkbox" id="n-extra-${r.id}" data-nom="${r.id}" data-k="extra"${r.extra ? " checked" : ""}> paga extra</label></td>
+      ${["dev", "ss", "irpf"].map(k => `<td data-l="${{ dev:"Devengado", ss:"Seg. Social", irpf:"IRPF" }[k]}"><input id="n-${k}-${r.id}" data-nom="${r.id}" data-k="${k}" inputmode="decimal" value="${dinero(r[k])}" aria-label="${{ dev:"Devengado", ss:"Seguridad Social", irpf:"IRPF" }[k]}"></td>`).join("")}
+      <td class="arch" title="${esc(r.file)}">${r.status === "man" ? "✏️ " : ""}${esc(r.file || "a mano")}</td>
+      <td><button class="x" data-borrar-nom="${r.id}" aria-label="Borrar la nómina">🗑</button></td></tr>`).join("");
+  return `
+    <div class="tarjeta">
+      <h2>📥 Sube los documentos de ${esc(sel.decl.nombre)} · ${sel.anio}</h2>
+      <label class="soltar" id="soltar" tabindex="0">
+        <input type="file" id="f-docs" multiple accept=".pdf,.xlsx,.xls,.csv,.txt,.htm,.html,application/pdf" hidden>
+        <span class="icono" aria-hidden="true">📄</span>
+        <b>Arrastra aquí los documentos o toca para elegirlos</b>
+        <span class="muted">Nóminas, certificado de retenciones de la empresa, extractos de bancos y brókers (PDF, Excel o CSV), extractos de patrimonio y la hoja FIFO de ventas. Se reconocen solos y cada uno va a su sitio.</span>
+      </label>
+      <ul class="log" id="log-docs" aria-live="polite"></ul>
+    </div>
+
+    <div class="tarjeta">
+      <div class="tit-fila"><h2>🧾 Nóminas <span class="cuenta">${rows.length}</span></h2><button class="btn" data-anadir-nom>+ Apuntar a mano</button></div>
+      ${rows.length ? `<div class="tabla-scroll"><table class="nominas"><thead><tr><th>Mes</th><th>Devengado</th><th>Seg. Social</th><th>IRPF</th><th>Archivo</th><th></th></tr></thead><tbody>${nomin}</tbody>
+        <tfoot><tr><th>Total</th>${["dev", "ss", "irpf"].map(k => `<th class="num">${nf.format(rows.reduce((t, r) => t + (+r[k] || 0), 0))}</th>`).join("")}<th colspan="2"></th></tr></tfoot></table></div>`
+        : `<p class="muted">Aún no hay nóminas de ${sel.anio}.</p>`}
+      ${rows.length && rows.length < 12 && !c.cert ? `<label class="check"><input type="checkbox" id="e-proj" data-set="proj" data-tipo="check"${d.settings?.proj !== false ? " checked" : ""}> Estimar las nóminas que faltan con la media de las que hay</label>` : ""}
+    </div>
+
+    <div class="tarjeta">
+      <div class="tit-fila"><h2>📄 Certificado de retenciones de la empresa</h2><button class="btn" data-anadir-cert>+ Apuntar a mano</button></div>
+      ${certs.length ? `<ul class="lista">${certs.map(x => `<li><span><b>${esc(x.pagador || "Empresa")}</b><small class="muted"> · ${esc(x.file || "a mano")}</small></span>
+          <span class="num">${eur(x.dev)} · IRPF ${eur(x.irpf)} · SS ${x.ss != null ? eur(x.ss) : "—"} <button class="x" data-borrar-cert="${x.id}" aria-label="Borrar el certificado">🗑</button></span></li>`).join("")}</ul>
+        <p class="muted" style="margin:8px 0 0;font-size:14px">Con el certificado, la renta usa sus cifras para todo el año: es lo que tiene Hacienda.</p>`
+        : `<p class="muted" style="margin:0">La empresa lo envía a principios de año. Si lo subes, completa las nóminas que falten.</p>`}
+      <form class="form-cert" id="form-cert" hidden>
+        <label>Empresa<input id="c-pagador" autocomplete="off"></label>
+        <label>Íntegro (€)<input id="c-dev" inputmode="decimal"></label>
+        <label>Retenciones (€)<input id="c-irpf" inputmode="decimal"></label>
+        <label>Seguridad Social (€)<input id="c-ss" inputmode="decimal"></label>
+        <button class="btn pri" type="submit">Guardar</button>
+      </form>
+    </div>
+
+    <div class="tarjeta">
+      <h2>🏦 Extractos de bancos y brókers <span class="cuenta">${files.length}</span></h2>
+      ${files.length ? `<ul class="lista">${files.map(f => `<li><span><b>${esc(f.bank || "")}</b> · ${esc(f.name)}</span>
+          <span class="num">${f.n || 0} cobros · ${f.m || 0} movimientos <button class="x" data-borrar-ext="${esc(f.name)}" aria-label="Quitar el extracto">🗑</button></span></li>`).join("")}</ul>
+        <p class="muted" style="margin:8px 0 0;font-size:14px">De aquí salen los dividendos, intereses, retenciones y comisiones del apartado C.</p>`
+        : `<p class="muted" style="margin:0">Sin extractos de ${sel.anio}.</p>`}
+    </div>
+
+    ${ventas.length || pat.length ? `<div class="tarjeta"><h2>📈 Inversiones</h2><ul class="lista">
+      ${ventas.length ? `<li><span>Ventas de la hoja FIFO</span><span class="num">${ventas.length} ventas · ${eur(ventas.reduce((t, v) => t + v.venta - v.coste, 0))} <button class="x" data-borrar-fifo aria-label="Quitar las ventas del FIFO">🗑</button></span></li>` : ""}
+      ${pat.map(x => `<li><span>Patrimonio · ${esc(x.entidad)}</span><span class="num">${x.n} posiciones${x.efectivo != null ? " · efectivo " + eur(x.efectivo) : ""}</span></li>`).join("")}
+    </ul></div>` : ""}`;
+}
+
+// Pide la contraseña de un PDF protegido (las nóminas suelen tener el DNI)
+function pedirClave(nombre, otraVez){
+  return new Promise(ok => {
+    const dl = $("#dlg-clave");
+    $("#clave-txt").innerHTML = `${otraVez ? "<b>Esa contraseña no es.</b> " : ""}«${esc(nombre)}» está protegido. Escribe su contraseña (en las nóminas suele ser el DNI).`;
+    $("#clave").value = ""; dl.showModal(); $("#clave").focus();
+    $("#form-clave").onsubmit = e => { e.preventDefault(); dl.close(); ok($("#clave").value.trim() || null); };
+    $("#clave-no").onclick = () => { dl.close(); ok(null); };
+  });
+}
+
+let ultimoLog = "";
+async function subirDocs(archivos){
+  if (!archivos.length) return;
+  const log = $("#log-docs");
+  log.innerHTML = `<li>Leyendo ${archivos.length} documento${archivos.length > 1 ? "s" : ""}…</li>`;
+  try {
+    const r = await Lec.subir(archivos, sel.decl.anios, sel.anio, { pedirClave });
+    // Los que van al mismo sitio sin nada que contar se juntan en una línea (12 nóminas = 1 línea)
+    const juntos = {}, lineas = [];
+    for (const o of r.out){ if (o.to && !o.txt && !o.cls){ (juntos[o.to] ||= []).push(o.f); } else lineas.push(o); }
+    ultimoLog = Object.entries(juntos).map(([to, fs]) => `<li class="ok"><b>${fs.length > 1 ? `${fs.length} documentos` : esc(fs[0])}</b> <span class="a">→ ${esc(to)}</span>${fs.length > 1 ? `<small class="muted"> · ${esc(fs.join(", "))}</small>` : ""}</li>`).join("")
+      + lineas.map(o => `<li class="${o.cls || "ok"}"><b>${esc(o.f)}</b>${o.to ? ` <span class="a">→ ${esc(o.to)}</span>` : ""}${o.txt ? ` · ${esc(o.txt)}` : ""}</li>`).join("");
+    const cambiados = Object.fromEntries(Object.entries(r.anios).filter(([y, d]) => JSON.stringify(d) !== JSON.stringify(sel.decl.anios[y])));
+    if (Object.keys(cambiados).length) guardarAnios(cambiados); else pintarApp();
+  } catch (e){ ultimoLog = `<li class="bad">No he podido leerlos: ${esc(e.message || e)}</li>`; pintarApp(); }
+}
+
+function conectarDocumentos(v){
+  const sol = v.querySelector("#soltar"); if (!sol) return;
+  const f = v.querySelector("#f-docs");
+  if (ultimoLog){ v.querySelector("#log-docs").innerHTML = ultimoLog; }
+  f.onchange = () => { const fs = [...f.files]; f.value = ""; subirDocs(fs); };
+  sol.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); f.click(); } };
+  ["dragenter", "dragover"].forEach(ev => sol.addEventListener(ev, e => { e.preventDefault(); sol.classList.add("encima"); }));
+  ["dragleave", "drop"].forEach(ev => sol.addEventListener(ev, e => { e.preventDefault(); sol.classList.remove("encima"); }));
+  sol.addEventListener("drop", e => subirDocs([...e.dataTransfer.files]));
+  // Nóminas: cambiar, borrar, añadir
+  v.querySelectorAll("[data-nom]").forEach(el => el.onchange = () => cambiar(s => {
+    const r = s.rows.find(x => x.id === el.dataset.nom); if (!r) return; const k = el.dataset.k;
+    if (k === "mes") r.mes = el.value === "" ? null : +el.value;
+    else if (k === "extra") r.extra = el.checked;
+    else { r[k] = Lec.parseEs(el.value); r.status = "man"; }
+  }));
+  v.querySelectorAll("[data-borrar-nom]").forEach(b => b.onclick = () => cambiar(s => { s.rows = s.rows.filter(x => x.id !== b.dataset.borrarNom); }));
+  v.querySelector("[data-anadir-nom]").onclick = () => cambiar((s, h) => {
+    const usados = new Set(s.rows.map(r => r.mes)); let mes = null; for (let m = 0; m < 12; m++) if (!usados.has(m)){ mes = m; break; }
+    s.rows.push({ id:h.uid(), file:"a mano", mes, extra:false, dev:null, ss:null, irpf:null, liq:null, status:"man", text:"" });
+  });
+  // Certificado
+  const fc = v.querySelector("#form-cert");
+  v.querySelector("[data-anadir-cert]").onclick = () => { fc.hidden = !fc.hidden; if (!fc.hidden) v.querySelector("#c-pagador").focus(); };
+  fc.onsubmit = e => {
+    e.preventDefault();
+    const n = k => Lec.parseEs(v.querySelector("#c-" + k).value);
+    if (n("dev") == null){ v.querySelector("#c-dev").focus(); return; }
+    cambiar((s, h) => { s.settings.certs = [...(s.settings.certs || []), { id:h.uid(), file:"a mano", hash:null, pagador:v.querySelector("#c-pagador").value.trim(), ejercicio:sel.anio, dev:n("dev"), irpf:n("irpf") || 0, ss:n("ss") }]; s.settings.certUse = true; });
+  };
+  v.querySelectorAll("[data-borrar-cert]").forEach(b => b.onclick = () => cambiar(s => { s.settings.certs = (s.settings.certs || []).filter(x => x.id !== b.dataset.borrarCert); }));
+  // Extractos y FIFO
+  v.querySelectorAll("[data-borrar-ext]").forEach(b => b.onclick = () => cambiar(s => {
+    const n = b.dataset.borrarExt; s.bank.rows = s.bank.rows.filter(r => r.file !== n); s.bank.all = (s.bank.all || []).filter(m => m.file !== n); s.bank.files = s.bank.files.filter(x => x.name !== n);
+  }));
+  v.querySelector("[data-borrar-fifo]")?.addEventListener("click", () => cambiar(s => { s.settings.ventas = (s.settings.ventas || []).filter(x => x.src !== "FIFO"); }));
+}
+
+// ---------------------------------------------------------------- ✏️ datos a mano en cada apartado
+// Los mismos datos que se apuntaban a mano en Mi Renta, cada uno en su apartado.
+const EDITABLES = {
+  trabajo:[
+    { k:"extraN", t:"int", l:"Pagas extra que faltan por cobrar" },
+    { k:"extraImp", t:"money", l:"Importe de cada paga extra (€)", ph:"la media mensual" },
+    { k:"exentos", t:"money", l:"Devengos exentos incluidos en el total: dietas, cheque comida… (€)" },
+    { k:"otrosG", t:"money", l:"Cuota sindical o colegio profesional obligatorio (€)" },
+    { k:"rescTipo", t:"select", l:"Rescate: ¿qué producto es?", op:[["plan", "Plan de pensiones o PPA"], ["seguro", "Seguro de ahorro o de vida"]] },
+    { k:"resc", t:"money", l:"Importe que rescatas este año (€)" },
+    { k:"resc40", t:"money", l:"De ese importe, aportaciones hasta 2006 cobradas como capital (€)", si:s => s.rescTipo !== "seguro" },
+    { k:"rescAnio", t:"year", l:"Año del primer rescate o de la jubilación", si:s => s.rescTipo !== "seguro" },
+    { k:"rescPrimas", t:"money", l:"Primas que pagaste por lo que rescatas (€)", si:s => s.rescTipo === "seguro" },
+    { k:"retResc", t:"money", l:"Retención que te practica la entidad en el rescate (€)" },
+  ],
+  mobiliario:[
+    { k:"ahorro", t:"money", l:"Dividendos + intereses en BRUTO, menos custodia (€)", soloSinExtractos:true },
+    { k:"retAh", t:"money", l:"Retenciones del 19 % ya practicadas (€)", soloSinExtractos:true },
+    { k:"staking", t:"money", l:"Recompensas de staking o lending, en euros al recibirlas (€)" },
+  ],
+  ganancias:[
+    { k:"gp", t:"money", l:"Otras ganancias o pérdidas del año, sin extracto ni FIFO (€)" },
+    { k:"perdAnt", t:"money", l:"Pérdidas pendientes de los 4 años anteriores (€)" },
+  ],
+  cuotas:[
+    { k:"minE", t:"money", l:"Mínimo personal estatal (€)" },
+    { k:"minA", t:"money", l:"Mínimo personal de Madrid (€)" },
+  ],
+};
+function editorDe(ap, datos, c){
+  const campos = EDITABLES[ap]; if (!campos) return "";
+  const s = { ...(datos?.settings || {}) }, hayExt = (datos?.bank?.files || []).length > 0;
+  const html = campos.filter(f => !f.si || f.si(s)).map(f => {
+    const id = `e-${f.k}`;
+    if (f.soloSinExtractos && hayExt) return `<label>${esc(f.l)}<input id="${id}" value="${dinero(f.k === "ahorro" ? c.bk?.rcm ?? c.rcm0 : c.bk?.ret ?? c.retAh)}" readonly><small class="muted">Sale de los extractos subidos</small></label>`;
+    if (f.t === "select") return `<label>${esc(f.l)}<select id="${id}" data-set="${f.k}" data-tipo="select">${f.op.map(([v, t]) => `<option value="${v}"${(s[f.k] || f.op[0][0]) === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+    const val = f.t === "int" || f.t === "year" ? (s[f.k] || "") : (s[f.k] == null || (s[f.k] === 0 && !["minE", "minA"].includes(f.k)) ? "" : nf.format(s[f.k]));
+    return `<label>${esc(f.l)}<input id="${id}" data-set="${f.k}" data-tipo="${f.t}" inputmode="${f.t === "money" ? "decimal" : "numeric"}" value="${val}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ""}></label>`;
+  }).join("");
+  return `<div class="editar"><div class="eyebrow">✏️ Datos a mano</div><div class="campos">${html}</div></div>`;
+}
+function conectarEdicion(v){
+  v.querySelectorAll("[data-set]").forEach(el => el.onchange = () => cambiar((s, h) => {
+    const k = el.dataset.set, t = el.dataset.tipo; let val;
+    if (t === "check") val = el.checked;
+    else if (t === "select") val = el.value;
+    else if (t === "int") val = Math.max(0, parseInt(el.value) || 0);
+    else if (t === "year"){ const y = parseInt(el.value); val = y >= 1990 && y <= 2100 ? y : 0; }
+    else { const n = Lec.parseEs(el.value); val = k === "extraImp" ? n : k === "perdAnt" && n != null ? Math.abs(n) : (n ?? (k === "minE" ? h.P.minE : k === "minA" ? h.P.minA : 0)); }
+    s.settings[k] = val;
+  }));
 }
 
 const SIT = { arrendado:["Alquilado", ""], habitual:["Vivienda habitual", "hab"], disposicion:["A disposición (vacío)", "disp"] };

@@ -36,9 +36,16 @@
 
 <dialog id="dlg"><div class="dlg"><h2>Ejercicio</h2><div class="chips" id="dlg-anios"></div>
   <div class="acciones"><button class="btn" id="dlg-cerrar">Cerrar</button></div></div></dialog>
+<dialog id="dlg-clave"><form class="dlg" id="form-clave"><h2>🔒 Documento protegido</h2><p id="clave-txt"></p>
+  <input type="password" id="clave" autocomplete="off" aria-label="Contraseña" style="width:100%;font-size:18px;padding:10px;border:1px solid var(--line);border-radius:10px">
+  <div class="acciones"><button type="button" class="btn" id="clave-no">Saltar este</button><button class="btn pri">Abrir</button></div></form></dialog>
 <input type="file" id="f-copias" accept=".txt,.json,application/json,text/plain" multiple hidden>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="js/motor-irpf.js"></script>
+<script src="js/lectores.js"></script>
 <script src="js/datos.js"></script>
 <script src="js/apartados.js"></script>
 <script src="js/app.js"></script>

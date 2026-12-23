@@ -72,6 +72,15 @@ function construir(renta, alquiler, antes){
     d.declaraciones.push({ id:"a-" + a.id, nombre:a.nombre, tipo:a.data?.declaracion?.tipo === "conjunta" ? "conjunta" : "individual",
       color:COLORES[d.declaraciones.length % COLORES.length], enlaces:{ miRenta:null, miAlquiler:a.id }, anios:{} });
   }
+  // Los ejercicios cambiados aquí (documentos subidos o datos a mano) no se pisan al actualizar desde Mi Renta
+  d.conservados = [];
+  for (const a of antes?.declaraciones || []){
+    if (!a.editado || !Object.keys(a.editado).length) continue;
+    let x = d.declaraciones.find(z => norm(z.nombre) === norm(a.nombre));
+    if (!x){ x = { ...a, anios:{} }; d.declaraciones.push(x); }
+    x.editado = { ...a.editado };
+    for (const y of Object.keys(a.editado)){ if (a.anios[y]){ x.anios[y] = a.anios[y]; d.conservados.push(a.nombre + " " + y); } }
+  }
   d.alquiler = { usuarios:alqUsers };
   d.origen = { fecha:new Date().toISOString(), renta:!!renta, alquiler:!!alquiler };
   return d;

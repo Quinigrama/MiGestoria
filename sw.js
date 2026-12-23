@@ -1,6 +1,6 @@
 // Mi Gestoría — funciona sin conexión. Cambiar VERSION en cada publicación.
-const VERSION = "mg-2026-12-23-f2";
-const ARCHIVOS = ["./", "index.html", "css/app.css", "js/motor-irpf.js", "js/datos.js", "js/apartados.js", "js/app.js",
+const VERSION = "mg-2026-12-23-f3";
+const ARCHIVOS = ["./", "index.html", "css/app.css", "js/motor-irpf.js", "js/lectores.js", "js/datos.js", "js/apartados.js", "js/app.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/favicon-64.png", "icons/apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))); self.clients.claim(); });

@@ -10,6 +10,7 @@ const renta = JSON.parse(fs.readFileSync(arg("renta"), "utf8")), alq = JSON.pars
 const foto = arg("foto") ? JSON.parse(fs.readFileSync(arg("foto"), "utf8")) : null;
 let html = fs.readFileSync(path.join(raiz, "index.html"), "utf8")
   .replace(/<link[^>]+fonts[^>]*>/g, "")
+  .replace(/<script src="https:[^"]+"><\/script>/g, "")   // pdf.js y SheetJS: no hacen falta para comprobar cifras
   .replace(/<script src="([^"]+)"><\/script>/g, (m, s) => `<script>${fs.readFileSync(path.join(raiz, s), "utf8")}</script>`);
 const dom = new JSDOM(html, { runScripts:"dangerously", url:"https://quinigrama.github.io/MiGestoria/",
   beforeParse(w){
@@ -18,7 +19,7 @@ const dom = new JSDOM(html, { runScripts:"dangerously", url:"https://quinigrama.
     w.localStorage.setItem("miAlquiler:users", JSON.stringify({ list:alq.datos.map(u => ({ id:u.id, name:u.name })) }));
     for (const u of alq.datos) w.localStorage.setItem("miAlquiler:data:" + u.id, JSON.stringify(u.data));
     w.HTMLDialogElement && (w.HTMLDialogElement.prototype.showModal = function(){ this.open = true; });
-    w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+    w.scrollTo = () => {}; w.MotorIRPF = undefined; w.Element.prototype.scrollIntoView = () => {};
   } });
 const w = dom.window, d = w.document; let fallos = 0;
 const errs = []; w.addEventListener("error", e => errs.push(e.message));
