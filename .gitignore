@@ -1,0 +1,5 @@
+# Datos personales: NUNCA al repositorio público
+foto*.json
+*copia*
+prueba-*.json
+node_modules/

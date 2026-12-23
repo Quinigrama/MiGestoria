@@ -1,0 +1,127 @@
+/* Mi Gestoría — misma paleta que Mi Renta. Pensado igual para móvil y PC. */
+:root{
+  --bg:#EDF1F0; --paper:#FBFCFB; --ink:#16212A; --muted:#5A6870; --line:#D2DAD8;
+  --accent:#1D5D7C; --accent-soft:#DCE8EE; --gold:#B9852B;
+  --pay:#A3412F; --pay-soft:#F6E3DE; --refund:#2B7A4F; --refund-soft:#DDEFE4; --warn:#9A6A12; --warn-soft:#F5EBD3;
+  --f-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --f-num:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.5;padding-top:var(--safe-t)}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.eyebrow{font-family:var(--f-num);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1,h2,h3{font-family:var(--f-display);margin:0;line-height:1.1;text-wrap:balance}
+.muted{color:var(--muted)}
+.btn{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 14px;min-height:44px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn:focus-visible,.decl:focus-visible,.tab:focus-visible,.ap-link:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+
+/* ---------- Pantalla de inicio: ¿de quién es la renta? ---------- */
+.inicio{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px calc(24px + var(--safe-b))}
+.inicio-caja{width:100%;max-width:560px}
+.inicio h1{font-size:clamp(30px,7vw,44px);margin:6px 0 4px}
+.inicio p{margin:0 0 20px}
+.decls{display:grid;gap:12px;margin:18px 0}
+.decl{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:16px;border:2px solid var(--line);border-radius:16px;background:var(--paper);transition:border-color .15s,transform .15s}
+.decl:hover{border-color:var(--accent)}
+.decl:active{transform:scale(.99)}
+.decl .ava{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;color:#fff;font-family:var(--f-display);font-weight:700;font-size:20px}
+.decl b{display:block;font-size:19px}
+.decl small{color:var(--muted)}
+.decl .flecha{margin-left:auto;color:var(--muted);font-size:22px}
+.decl.ultima{border-color:var(--accent);background:var(--accent-soft)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:8px 16px;min-height:40px;font-family:var(--f-num)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.traer{display:grid;gap:10px;margin-top:18px}
+.aviso{border-radius:12px;padding:12px 14px;margin:12px 0;background:var(--warn-soft);color:#5d4207;font-size:15px}
+.aviso.ok{background:var(--refund-soft);color:#1c4f33}
+.pie-inicio{margin-top:22px;font-size:14px}
+
+/* ---------- Cabecera de la app ---------- */
+.cab{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--line)}
+.cab-fila{display:flex;align-items:center;gap:10px;padding:10px 16px;max-width:1200px;margin:0 auto}
+.marca{font-family:var(--f-display);font-weight:700;font-size:18px;margin-right:auto}
+.quien{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 12px 4px 4px;min-height:40px}
+.quien .ava{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px}
+.quien span{font-weight:600;white-space:nowrap}
+.anio{white-space:nowrap}
+@media (max-width:440px){.marca{font-size:0;margin-right:auto}.marca::before{content:"MG";font-size:18px}}
+.anio{font-family:var(--f-num);border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;min-height:40px}
+.tabs{display:flex;gap:4px;padding:0 12px;max-width:1200px;margin:0 auto;overflow-x:auto}
+.tab{border:0;background:none;padding:10px 12px;border-bottom:3px solid transparent;font-weight:600;color:var(--muted);white-space:nowrap;min-height:44px}
+.tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+
+/* ---------- Cuerpo ---------- */
+main{max-width:1200px;margin:0 auto;padding:16px 16px calc(110px + var(--safe-b))}
+.decl-layout{display:grid;gap:16px}
+.indice{display:none}
+@media (min-width:900px){
+  .decl-layout{grid-template-columns:250px 1fr;align-items:start}
+  .indice{display:block;position:sticky;top:120px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:8px}
+  .ap>summary{pointer-events:none}
+  .ap>summary .mas{display:none}
+}
+.ap-link{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:8px}
+.ap-link:hover{background:var(--bg)}
+.ap-link .l{font-family:var(--f-num);color:var(--accent);font-weight:600;width:16px}
+.ap-link .t{flex:1;font-size:15px}
+.ap-link .v{font-family:var(--f-num);font-size:13px;color:var(--muted)}
+
+.ap{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:12px;scroll-margin-top:120px}
+.ap>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer}
+.ap>summary::-webkit-details-marker{display:none}
+.ap .letra{flex:none;width:32px;height:32px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-family:var(--f-num);font-weight:600}
+.ap h2{font-size:18px}
+.ap .orig{display:block;font-size:13px;color:var(--muted)}
+.ap .tot{margin-left:auto;font-family:var(--f-num);font-weight:600;text-align:right;white-space:nowrap}
+.ap .mas{color:var(--muted);transition:transform .2s}
+.ap[open] .mas{transform:rotate(90deg)}
+.filas{border-top:1px solid var(--line)}
+.fila{display:grid;grid-template-columns:62px 1fr auto;gap:10px;align-items:baseline;padding:9px 16px;border-bottom:1px solid #E6ECEA}
+.fila:last-child{border-bottom:0}
+.cas{font-family:var(--f-num);font-size:13px;text-align:center;border:1px solid var(--line);border-radius:6px;padding:1px 0;background:var(--bg)}
+.cas.pend{color:#9aa6ab;border-style:dashed}
+.fila .c small{display:block;color:var(--muted);font-size:13px}
+.fila.total{background:#F3F6F5;font-weight:600}
+.fila.aparte{color:var(--muted)}
+.fila.resultado{background:var(--accent-soft);font-weight:700;font-size:18px}
+.fila.grupo{grid-template-columns:1fr;background:var(--bg);font-weight:600;font-size:15px;color:var(--accent)}
+.fila.nota{grid-template-columns:1fr;font-size:14px;color:var(--muted);font-style:italic}
+.v.neg{color:var(--pay)}
+@media (max-width:520px){ .fila{grid-template-columns:52px 1fr auto;padding:9px 12px;font-size:15px} .ap .orig{display:none} }
+
+.tarjeta{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.tarjeta h2{font-size:20px;margin-bottom:6px}
+.lista{list-style:none;margin:8px 0 0;padding:0}
+.lista li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 0;border-bottom:1px solid #E6ECEA}
+.lista li>:last-child{margin-left:auto;text-align:right}
+.lista .num{white-space:normal}
+.lista li:last-child{border-bottom:0}
+.pisos{display:grid;gap:12px}
+@media (min-width:760px){.pisos{grid-template-columns:repeat(2,1fr)}}
+.piso h3{font-size:17px}
+.etq{display:inline-block;font-size:12px;font-family:var(--f-num);border-radius:999px;padding:2px 10px;background:var(--accent-soft);color:var(--accent);margin-top:4px}
+.etq.hab{background:var(--warn-soft);color:var(--warn)}
+.etq.disp{background:#EEE8F6;color:#6B5CA5}
+
+/* ---------- Barra de resultado (siempre visible, como en Renta Web) ---------- */
+.barra{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--ink);color:#fff;padding:10px 16px calc(10px + var(--safe-b))}
+.barra-in{max-width:1200px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.barra .que{font-size:14px;opacity:.85;line-height:1.2}
+.barra .que b{display:block;font-size:16px;opacity:1}
+.barra .cifra{margin-left:auto;font-family:var(--f-num);font-weight:600;font-size:22px;padding:4px 12px;border-radius:10px}
+.barra .cifra.pagar{background:var(--pay)}
+.barra .cifra.devolver{background:var(--refund)}
+.barra .cifra.cero{background:#3a4650}
+
+dialog{border:0;border-radius:16px;padding:0;max-width:min(520px,92vw);width:100%}
+dialog::backdrop{background:rgba(22,33,42,.5)}
+.dlg{padding:20px}
+.dlg h2{font-size:22px;margin-bottom:10px}
+.dlg .acciones{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
