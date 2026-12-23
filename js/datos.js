@@ -81,6 +81,13 @@ function construir(renta, alquiler, antes){
     x.editado = { ...a.editado };
     for (const y of Object.keys(a.editado)){ if (a.anios[y]){ x.anios[y] = a.anios[y]; d.conservados.push(a.nombre + " " + y); } }
   }
+  // Los alquileres cambiados aquí (valor catastral, situación…) tampoco se pisan
+  for (const a of antes?.alquiler?.usuarios || []){
+    if (!a.editado) continue;
+    const i = alqUsers.findIndex(z => z.id === a.id || norm(z.nombre) === norm(a.nombre));
+    if (i >= 0) alqUsers[i] = a; else alqUsers.push(a);
+    d.conservados.push("alquileres de " + a.nombre);
+  }
   d.alquiler = { usuarios:alqUsers };
   d.origen = { fecha:new Date().toISOString(), renta:!!renta, alquiler:!!alquiler };
   return d;

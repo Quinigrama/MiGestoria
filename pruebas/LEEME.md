@@ -11,6 +11,7 @@ Necesitan Node y `npm i jsdom pdfjs-dist@3.11.174 xlsx@0.18.5` en esta carpeta, 
 | `comparar.cjs` | Compara dos fotos y avisa de cualquier diferencia de más de medio céntimo. |
 | `hacer-pdfs.py` | Rehace en PDF las nóminas de un año desde la copia de Mi Renta (más una protegida y un certificado de prueba). La carpeta que crea lleva datos personales. |
 | `probar-subida.cjs` | Sube esos PDF con los lectores de Mi Gestoría y comprueba que salen las mismas nóminas y el mismo resultado, que no se duplican, la contraseña y el certificado de otro año. |
+| `probar-alquiler.cjs` | Compara las cuentas de cada piso y lo que pasa a la declaración con la foto de Mi Alquiler. |
 | `probar-app.cjs` | Abre Mi Gestoría en un navegador simulado con esas copias, entra en cada declarante y ejercicio, y compara el resultado con la foto. |
 
 ```bash
@@ -18,5 +19,5 @@ node foto.cjs --renta copia-renta.txt --alquiler copia-alquiler.json --app-renta
 node probar-app.cjs --renta copia-renta.txt --alquiler copia-alquiler.json --foto foto-control.json
 ```
 
-Diferencias esperadas (fase 4, alquileres): la vivienda habitual de Golfo de Salónica no debe restar gastos
-y Chipiona necesita el valor catastral del recibo del IBI para la imputación.
+Diferencias esperadas desde la fase 4: la vivienda habitual de los padres ya no resta gastos (antes salía un neto negativo en 2024 y 2025),
+y la declaración de los padres recibe sola sus alquileres. El valor catastral de Chipiona se apunta a mano en Alquileres.

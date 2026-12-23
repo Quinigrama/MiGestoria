@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Copia de Mi Alquiler (index.html) las CUENTAS de los alquileres a js/motor-alquiler.js:
+días alquilado, gastos con límite, amortizaciones, reducción por vivienda, imputación por días vacío
+y el reparto por titulares (lo que Mi Alquiler mandaba a Mi Renta).
+Uso: python3 herramientas/extraer-alquiler.py RUTA/MiAlquiler/index.html js/motor-alquiler.js
+
+Se copia sin tocar, con UN arreglo a propósito (fase 4), marcado como ARREGLO:
+  la vivienda habitual del propietario no tiene gastos deducibles (antes restaba IBI, comunidad…)."""
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+L = open(src, encoding="utf-8").read().split("\n")
+
+def idx(inicio, desde=0):
+    return next(k for k in range(desde, len(L)) if L[k].startswith(inicio))
+def bloque(inicio, fin_regex=None, una_linea=False):
+    i = idx(inicio)
+    if una_linea: return L[i]
+    j = next(k for k in range(i + 1, len(L)) if re.match(fin_regex, L[k]))
+    return "\n".join(L[i:j + 1])
+def tramo(inicio, antes_de):
+    i = idx(inicio); j = idx(antes_de, i + 1)
+    return "\n".join(L[i:j]).rstrip()
+
+partes = [
+    bloque("const uid =", una_linea=True),
+    bloque("const iso =", una_linea=True),
+    bloque("const toDate =", una_linea=True),
+    bloque("function addYears(", r"^}"),
+    bloque("const label =", una_linea=True),
+    bloque("const PR80_DESDE =", una_linea=True),
+    bloque("const limiteRef =", una_linea=True),
+    bloque("const bajoLimite =", una_linea=True),
+    bloque("const pr80Desde =", una_linea=True),
+    bloque("const pr80Aplica =", una_linea=True),
+    bloque("function normalize(", r"^}"),
+    bloque("const tById =", una_linea=True),
+    bloque("const iById =", una_linea=True),
+    bloque("const ctsOf =", una_linea=True),
+    bloque("function finContrato(", r"^}"),
+    bloque("function amortUno(", r"^}"),
+    bloque("function amortInm(", r"^}"),
+    tramo("const CATS_G = [", "// ====================================================================="),
+    tramo("const TIPOS_BIEN =", "function renderAmort("),
+    tramo("function declaraciones(", "function paraMiRentaTodos("),
+]
+cuerpo = "\n\n".join(partes)
+
+# ARREGLO (fase 4): en la vivienda habitual del propietario no hay rendimiento del capital inmobiliario,
+# así que sus gastos (IBI, comunidad, seguro…) no se deducen. Mi Alquiler los restaba y salía un neto negativo.
+viejo = 'for (const x of ms.filter(x => x.tipo === "gasto")){'
+assert cuerpo.count(viejo) == 1, "no encuentro el bucle de gastos de cuentas()"
+cuerpo = cuerpo.replace(viejo, 'for (const x of ms.filter(x => x.tipo === "gasto" && m.situacion !== "habitual")){   // ARREGLO: vivienda habitual sin gastos')
+# Adaptación (no cambia cifras): poder pedir un solo año, aunque no tenga movimientos (p. ej. la imputación de un piso vacío)
+v2 = "  for (const y of ys){\n    years[y] = { declaraciones:fiscal(y)"
+assert cuerpo.count(v2) == 1, "no encuentro el bucle de años de paraMiRenta()"
+cuerpo = cuerpo.replace("function paraMiRenta(){", "function paraMiRenta(soloAnio){").replace(v2, "  for (const y of soloAnio ? [soloAnio] : ys){\n    years[y] = { declaraciones:fiscal(y)")
+# Fuera una limpieza de reglas del banco de Mi Alquiler que lleva una dirección dentro (aquí no se usan esas reglas)
+cuerpo = re.sub(r'd\.reglasBanco = \(d\.reglasBanco \|\| \[\]\)\.filter\([^;]*\);', "d.reglasBanco ||= [];", cuerpo)
+cuerpo = cuerpo.replace(" // (esa regla cogía también los recibos de comunidad)", "")
+assert "document." not in cuerpo, "queda código de la página de Mi Alquiler"
+
+salida = f"""// =====================================================================
+// Cuentas de los alquileres de Mi Gestoría
+// COPIADAS de Mi Alquiler con herramientas/extraer-alquiler.py (con el ARREGLO de la vivienda habitual).
+// No editar a mano: cualquier cambio de cálculo se hace con su prueba (pruebas/).
+// =====================================================================
+(function (raiz) {{
+"use strict";
+let db = null;
+
+{cuerpo}
+
+// Ejecuta un cálculo con los datos de un usuario de Mi Alquiler (las funciones leen «db»)
+function con(datos, fn){{ const antes = db; db = normalize(JSON.parse(JSON.stringify(datos))); try {{ return fn(); }} finally {{ db = antes; }} }}
+// Cuentas de un piso en un año
+function cuentasPiso(datos, pisoId, anio){{ return con(datos, () => {{ const m = iById(pisoId); return m ? cuentas(m, +anio) : null; }}); }}
+// Lo que pasa a la declaración: los inmuebles de cada declaración (conjunta o de cada titular) en un año
+function paraDeclaracion(datos, anio){{ return con(datos, () => paraMiRenta(+anio).years[+anio]); }}
+// Años con movimientos
+function anios(datos){{ return con(datos, () => [...new Set(db.movs.map(x => +x.fecha?.slice(0, 4)).filter(Boolean))].sort()); }}
+
+const MotorAlquiler = {{ cuentasPiso, paraDeclaracion, anios, normalize:d => normalize(JSON.parse(JSON.stringify(d))) }};
+raiz.MotorAlquiler = MotorAlquiler;
+if (typeof module !== "undefined" && module.exports) module.exports = MotorAlquiler;
+}})(typeof globalThis !== "undefined" ? globalThis : this);
+"""
+open(dst, "w", encoding="utf-8").write(salida)
+print("motor de alquileres:", len(salida.splitlines()), "líneas")

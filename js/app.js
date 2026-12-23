@@ -5,7 +5,7 @@
 // =====================================================================
 (function () {
 "use strict";
-const { MotorIRPF:Motor, MGDatos:Datos, MGApartados:Ap, MGLectores:Lec } = window;
+const { MotorIRPF:Motor, MotorAlquiler:MA, MGDatos:Datos, MGApartados:Ap, MGLectores:Lec } = window;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 // Formato español siempre con punto de miles (Intl no lo pone en números de 4 cifras)
@@ -28,8 +28,10 @@ function arrancar(){
   pintarInicio();
 }
 
+const alqDe = decl => D.alquiler.usuarios.find(x => x.id === decl.enlaces?.miAlquiler);
 function aniosDe(decl){
-  const ys = Object.keys(decl.anios).map(Number).sort((a, b) => b - a);
+  const u = alqDe(decl);
+  const ys = [...new Set([...Object.keys(decl.anios).map(Number), ...(u ? MA.anios(u.data) : [])])].sort((a, b) => b - a);
   if (!ys.includes(ANIO_HOY)) ys.unshift(ANIO_HOY);
   return ys;
 }
@@ -45,6 +47,7 @@ function pintarInicio(){
       <div class="traer">
         <button class="btn pri" id="b-subir">📂 Subir las copias de seguridad</button>
       </div>
+      <button class="btn b-instalar inst-ini" hidden>📲 Instalar la app en este aparato</button>
       <p class="muted pie-inicio">Sirven las copias <b>mi-renta-copia-….txt</b> y <b>mi-alquiler-copia-….json</b>. Puedes elegir las dos a la vez.</p>
       <div id="msg-traer"></div>`;
     $("#b-subir").onclick = () => $("#f-copias").click();
@@ -71,6 +74,7 @@ function pintarInicio(){
         ${[...new Set(D.declaraciones.flatMap(aniosDe))].sort((a, b) => b - a).map(y =>
           `<button class="chip" data-y="${y}" aria-pressed="${y === anioSel}">${y}</button>`).join("")}
       </div>
+      <button class="btn b-instalar inst-ini" hidden>📲 Instalar la app en este aparato</button>
       <p class="muted pie-inicio">Datos traídos de Mi Renta y Mi Alquiler el ${new Date(D.origen?.fecha || Date.now()).toLocaleDateString("es-ES")}.
         <button class="btn" id="b-actualizar" style="margin-top:8px;width:100%">🔄 Actualizar desde Mi Renta y Mi Alquiler</button></p>
       <div id="msg-traer"></div>`;
@@ -119,9 +123,25 @@ function entrar(id, anio){
   pintarApp(); window.scrollTo(0, 0);
 }
 
+// Vasos comunicantes: los pisos del módulo de Alquileres pasan solos a la declaración de su titular
+function alquileresDe(decl, anio){
+  const u = alqDe(decl); if (!u) return null;
+  const decls = MA.paraDeclaracion(u.data, anio)?.declaraciones || [];
+  return (decls.length === 1 ? decls[0] : decls.find(x => Datos.norm(x.nombre).includes(Datos.norm(decl.nombre))) || decls[0]) || null;
+}
+function conAlquileres(datos, decl, anio){
+  const dc = alquileresDe(decl, anio); if (!dc) return datos;
+  const d = JSON.parse(JSON.stringify(datos || {})); d.settings = { ...(d.settings || {}) };
+  // Mismo reparto que hacía Mi Renta al «Traer de Mi Alquiler»
+  d.settings.inmuebles = (d.settings.inmuebles || []).filter(m => m.src !== "miAlquiler").concat(dc.inmuebles.map(x => ({
+    id:"ma-" + x.id, src:"miAlquiler", nombre:x.nombre, ing:x.ing || 0, intRep:x.intRep || 0, gastos:x.gastos || 0, vc:0, amort:x.amort || 0, amortInm:x.amortInm || 0, amortMue:x.amortMue || 0,
+    pct:x.pct ?? 100, red:String(x.red ?? "0.5"), valor:x.valor || 0, imputacion:x.imputacion || 0 })));
+  return d;
+}
 function calculo(){
-  const datos = sel.decl.anios[sel.anio];
-  return { datos, c:Motor.calcular(datos || {}, sel.anio) };
+  const propios = sel.decl.anios[sel.anio], dc = alquileresDe(sel.decl, sel.anio);
+  const datos = propios || (dc?.inmuebles?.length ? {} : undefined);
+  return { datos, c:Motor.calcular(conAlquileres(datos, sel.decl, sel.anio) || {}, sel.anio), soloAlquiler:!propios && !!datos };
 }
 
 function pintarApp(){
@@ -129,11 +149,13 @@ function pintarApp(){
   $("#quien").innerHTML = `<span class="ava" style="background:${x.color}">${esc(ini(x.nombre))}</span><span>${esc(x.nombre)}</span>`;
   $("#anio").textContent = "Renta " + sel.anio;
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.tab === sel.tab));
-  const { datos, c } = calculo();
+  const { datos, c, soloAlquiler } = calculo();
   const vista = $("#vista"), foco = document.activeElement?.id, abiertos = [...vista.querySelectorAll(".ap[open]")].map(d => d.id), y0 = window.scrollY;
-  if (sel.tab === "declaracion") vista.innerHTML = vistaDeclaracion(datos, c);
+  const avisoConjunta = sel.decl.tipo === "conjunta" ? `<div class="aviso">👫 <b>Declaración conjunta:</b> de momento se calcula como una individual, sin la reducción de 3.400 € por tributación conjunta ni los mínimos por edad de cada uno. Tómalo como orientación; el cálculo de la conjunta llega en la fase 5.</div>` : "";
+  if (sel.tab === "declaracion") vista.innerHTML = avisoConjunta + (soloAlquiler ? `<div class="aviso">De ${esc(sel.decl.nombre)} solo hay alquileres en ${sel.anio}. Sube en 📥 Documentos sus pensiones o nóminas y lo demás para completar la declaración.</div>` : "") + vistaDeclaracion(datos, c);
   else if (sel.tab === "documentos") vista.innerHTML = vistaDocumentos(datos, c);
   else vista.innerHTML = vistaAlquileres();
+  conectarAlquileres(vista);
   // En PC se ven todos los apartados abiertos; en el móvil, plegados para no hacer scroll infinito
   if (window.matchMedia?.("(min-width:900px)").matches) vista.querySelectorAll(".ap").forEach(d => d.open = true);
   abiertos.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
@@ -361,24 +383,81 @@ function conectarEdicion(v){
   }));
 }
 
+// ---------------------------------------------------------------- 🏠 Alquileres (con sus cuentas)
 const SIT = { arrendado:["Alquilado", ""], habitual:["Vivienda habitual", "hab"], disposicion:["A disposición (vacío)", "disp"] };
+const pct = v => nf.format(v * 100).replace(/,00$/, "") + " %";
+function cambiarAlquiler(pisoId, fn){
+  const u = alqDe(sel.decl); const m = u?.data?.inmuebles?.find(x => x.id === pisoId); if (!m) return;
+  m.cat ||= {}; fn(m); u.editado = Date.now(); Datos.guardar(D);
+  setTimeout(pintarApp, 0);
+}
 function vistaAlquileres(){
-  const u = D.alquiler.usuarios.find(x => x.id === sel.decl.enlaces.miAlquiler);
-  if (!u) return `<div class="tarjeta"><h2>🏠 Alquileres</h2><p class="muted">${esc(sel.decl.nombre)} no tiene inmuebles en Mi Alquiler.</p></div>`;
-  const tit = Object.fromEntries((u.data.titulares || []).map(t => [t.id, t.nombre]));
+  const u = alqDe(sel.decl);
+  if (!u) return `<div class="tarjeta"><h2>🏠 Alquileres</h2><p class="muted">${esc(sel.decl.nombre)} no tiene inmuebles.</p></div>`;
+  const y = sel.anio, tit = Object.fromEntries((u.data.titulares || []).map(t => [t.id, t.nombre]));
+  const { c } = calculo(), dc = alquileresDe(sel.decl, y);
+  const nPisos = dc?.inmuebles?.length || 0;
+  const resumen = `<div class="tarjeta resumen-alq">
+      <h2>🏠 Alquileres de ${esc(u.nombre)} · ${y}</h2>
+      <p class="muted" style="margin:0 0 10px">Las cuentas de cada piso se hacen solas con sus contratos, ingresos, gastos y amortizaciones, y pasan a la declaración de sus titulares${u.data.declaracion?.tipo === "conjunta" ? " (declaración conjunta)" : ""}.</p>
+      <div class="kpis">
+        <div><small>Rendimiento neto reducido</small><b class="num">${eur(c.alqNetoRed || 0)}</b></div>
+        <div><small>Rentas imputadas (pisos vacíos)</small><b class="num">${eur(c.alqImp || 0)}</b></div>
+        <div><small>Pisos que van a la declaración</small><b class="num">${nPisos}</b></div>
+      </div>
+      <button class="btn" data-ir-decl>Ver en la declaración (apartado C) ›</button>
+    </div>`;
   const pisos = (u.data.inmuebles || []).map(p => {
-    const s = SIT[p.situacion] || [p.situacion || "—", ""];
+    const r = MA.cuentasPiso(u.data, p.id, y), s = SIT[p.situacion] || [p.situacion || "—", ""];
     const con = (u.data.contratos || []).filter(k => k.inmueble === p.id && k.estado === "vigente");
-    return `<div class="tarjeta piso"><h3>${esc(p.alias || p.direccion)}</h3>
-      <span class="etq ${s[1]}">${esc(s[0])}</span>
-      <ul class="lista">
-        <li><span>Titulares</span><span>${(p.tit || []).map(t => `${esc((tit[t.t] || "?").split(" ")[0])} ${t.pct} %`).join(" · ") || "—"}</span></li>
-        <li><span>Valor catastral</span><span class="num">${p.cat?.total ? eur(p.cat.total) : "<span class='muted'>falta (recibo del IBI)</span>"}</span></li>
-        ${con.map(k => `<li><span>Contrato vigente</span><span class="num">${eur(k.renta)}/mes · hasta ${esc(k.fin || "—")}</span></li>`).join("")}
-      </ul></div>`;
+    const fila = (l, v, cls = "") => `<li class="${cls}"><span>${l}</span><span class="num${v < 0 ? " neg" : ""}">${eur(v)}</span></li>`;
+    let cuerpo = "";
+    if (p.situacion === "habitual") cuerpo = `<p class="muted nota-piso">Es vivienda habitual: no tributa por ella ni se restan sus gastos (IBI, comunidad…).</p>`;
+    else {
+      if (r.dias || r.ingresos) cuerpo += `<ul class="lista cuentas">
+        <li><span>Días alquilado</span><span class="num">${r.dias} de ${r.tot}${r.supuesto ? " *" : ""}</span></li>
+        ${fila("Ingresos", r.ingresos)}
+        ${r.limDed || r.exceso ? fila("Intereses, reparación y conservación (con límite)", -r.limDed) : ""}
+        ${fila("Resto de gastos", -r.otros)}
+        ${fila("Amortización del inmueble", -r.amI)}
+        ${r.amM ? fila("Amortización de muebles y mejoras", -r.amM) : ""}
+        ${fila("Rendimiento neto", r.netoAm, "total")}
+        ${r.reduccion ? fila(`Reducción por alquiler de vivienda (${pct(r.redPct)})`, -r.reduccion) : ""}
+        ${fila("Rendimiento neto reducido", r.netoRed, "total")}
+        ${r.exceso > .005 ? `<li class="aparte"><span>Intereses y reparación que pasan a los 4 años siguientes</span><span class="num">${eur(r.exceso)}</span></li>` : ""}
+      </ul>`;
+      if (r.vacio || p.situacion === "disposicion") cuerpo += `<ul class="lista cuentas">
+        <li><span>Días vacío</span><span class="num">${r.vacio} de ${r.tot}</span></li>
+        ${+p.cat?.total ? fila(`Renta imputada (${p.cat.revisado !== false ? "1,1 %" : "2 %"} del valor catastral)`, r.imputacion, "total")
+          : `<li class="falta"><span>⚠️ Falta el valor catastral para calcular la renta imputada</span><span>apúntalo abajo</span></li>`}
+      </ul>`;
+    }
+    const abierto = p.situacion !== "habitual" && !+p.cat?.total ? " open" : "";
+    return `<div class="tarjeta piso" id="piso-${esc(p.id)}">
+      <div class="tit-fila"><h3>${esc(p.alias || p.direccion)}</h3><span class="etq ${s[1]}">${esc(s[0])}</span></div>
+      <p class="muted sub-piso">${(p.tit || []).map(t => `${esc((tit[t.t] || "?").split(" ")[0])} ${t.pct} %`).join(" · ")}${con.map(k => ` · contrato ${eur(k.renta)}/mes`).join("")}</p>
+      ${cuerpo}
+      <details class="editar-piso"${abierto}><summary>✏️ Datos del piso</summary>
+        <div class="campos">
+          <label>Situación<select data-piso="${esc(p.id)}" data-pk="situacion" id="p-sit-${esc(p.id)}">
+            ${Object.entries(SIT).map(([k, [t]]) => `<option value="${k}"${p.situacion === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+          <label>Valor catastral total (€)<input data-piso="${esc(p.id)}" data-pk="cat.total" id="p-tot-${esc(p.id)}" inputmode="decimal" value="${+p.cat?.total ? nf.format(p.cat.total) : ""}" placeholder="recibo del IBI"></label>
+          <label>Valor catastral de la construcción (€)<input data-piso="${esc(p.id)}" data-pk="cat.constr" id="p-con-${esc(p.id)}" inputmode="decimal" value="${+p.cat?.constr ? nf.format(p.cat.constr) : ""}" placeholder="para la amortización"></label>
+          <label class="check"><input type="checkbox" data-piso="${esc(p.id)}" data-pk="cat.revisado" id="p-rev-${esc(p.id)}"${p.cat?.revisado !== false ? " checked" : ""}> Valor catastral revisado desde 1994 (imputación al 1,1 %; si no, 2 %)</label>
+        </div></details>
+    </div>`;
   }).join("");
-  return `<div class="tarjeta"><h2>🏠 Alquileres de ${esc(u.nombre)}</h2><p class="muted" style="margin:0">Lo que hay en Mi Alquiler. En la fase 4 este módulo hará aquí mismo las cuentas (contratos, gastos, amortizaciones) y pasará el resultado a la declaración de cada titular.</p></div>
-    <div class="pisos">${pisos}</div>`;
+  return resumen + `<div class="pisos">${pisos}</div>
+    <p class="muted" style="font-size:14px">Los ingresos y gastos de cada piso vienen de Mi Alquiler (extractos del banco y facturas). Subirlos directamente aquí llega en la fase 5.</p>`;
+}
+function conectarAlquileres(v){
+  v.querySelector("[data-ir-decl]")?.addEventListener("click", () => { sel.tab = "declaracion"; pintarApp(); const d = document.getElementById("ap-inmobiliario"); if (d){ d.open = true; d.scrollIntoView({ behavior:"smooth" }); } });
+  v.querySelectorAll("[data-piso]").forEach(el => el.onchange = () => cambiarAlquiler(el.dataset.piso, m => {
+    const k = el.dataset.pk;
+    if (k === "situacion") m.situacion = el.value;
+    else if (k === "cat.revisado") m.cat.revisado = el.checked;
+    else m.cat[k.split(".")[1]] = Lec.parseEs(el.value) || 0;
+  }));
 }
 
 function pintarBarra(datos, c){
@@ -398,6 +477,29 @@ $("#anio").onclick = () => {
   $("#dlg").showModal();
 };
 $("#dlg-cerrar").onclick = () => $("#dlg").close();
+
+// ---------------------------------------------------------------- 📲 instalar la app
+// Android y PC (Chrome, Edge): el navegador ofrece instalarla y el botón abre su ventana.
+// iPhone y iPad (Safari): no hay ventana; el botón explica los dos toques que hacen falta.
+let avisoInstalar = null;
+const instalada = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function mostrarInstalar(){ document.querySelectorAll(".b-instalar").forEach(b => b.hidden = instalada()); }
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); avisoInstalar = e; mostrarInstalar(); });
+window.addEventListener("appinstalled", () => { avisoInstalar = null; mostrarInstalar(); });
+document.addEventListener("click", async e => {
+  if (!e.target.closest(".b-instalar")) return;
+  if (avisoInstalar){ avisoInstalar.prompt(); try { await avisoInstalar.userChoice; } catch (er) {} avisoInstalar = null; mostrarInstalar(); return; }
+  $("#inst-txt").innerHTML = esIOS()
+    ? `<ol class="pasos"><li>Abre esta página en <b>Safari</b>.</li><li>Toca el botón <b>Compartir</b> <span aria-hidden="true">⬆️</span> (abajo en el iPhone, arriba en el iPad).</li><li>Elige <b>«Añadir a pantalla de inicio»</b> y pulsa <b>Añadir</b>.</li></ol>`
+    : /android/i.test(navigator.userAgent)
+      ? `<ol class="pasos"><li>Abre esta página en <b>Chrome</b>.</li><li>Toca el menú <b>⋮</b> (arriba a la derecha).</li><li>Elige <b>«Instalar aplicación»</b> o <b>«Añadir a pantalla de inicio»</b>.</li></ol>`
+      : `<ol class="pasos"><li>Abre esta página en <b>Chrome</b> o <b>Edge</b>.</li><li>Pulsa el icono de instalar <span aria-hidden="true">⊕</span> a la derecha de la barra de direcciones (o menú ⋮ → «Instalar Mi Gestoría»).</li><li>Se abrirá como un programa más, con su icono en el escritorio.</li></ol>`;
+  $("#dlg-inst").showModal();
+});
+$("#inst-ok").onclick = () => $("#dlg-inst").close();
+// Repinta los botones cada vez que cambia la pantalla
+new MutationObserver(mostrarInstalar).observe(document.body, { childList:true, subtree:true });
 
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 arrancar();

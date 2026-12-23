@@ -176,3 +176,26 @@ table.nominas{border-collapse:collapse;width:100%;min-width:560px;font-size:15px
   .nominas tfoot th:first-child{grid-column:1 / 4;padding-bottom:0}
   .nominas tfoot th[colspan]{display:none}
 }
+
+/* ---------- Fase 4: alquileres con cuentas ---------- */
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px 0 12px}
+.kpis div{background:var(--bg);border-radius:12px;padding:10px 12px}
+.kpis small{display:block;color:var(--muted);font-size:13px;line-height:1.25}
+.kpis b{font-size:19px}
+@media (max-width:560px){.kpis{grid-template-columns:1fr}.kpis div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}}
+.sub-piso{margin:2px 0 6px;font-size:14px}
+.nota-piso{font-size:14px;margin:8px 0 0}
+.lista.cuentas li.total{font-weight:600}
+.lista.cuentas li.aparte{color:var(--muted);font-size:14px}
+.lista.cuentas li.falta{color:var(--warn);font-weight:600;font-size:15px}
+.lista .neg{color:var(--pay)}
+.editar-piso{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.editar-piso summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:36px;display:flex;align-items:center}
+.editar-piso .campos{grid-template-columns:1fr}
+.editar-piso label.check{flex-direction:row;color:var(--ink)}
+
+/* ---------- Instalar ---------- */
+.inst-cab{border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:6px 12px;min-height:40px;font-weight:600}
+@media (max-width:440px){.inst-cab span{display:none}.inst-cab{padding:6px 10px}}
+.inst-ini{width:100%;margin-top:12px;border-color:var(--accent);color:var(--accent);font-weight:600}
+.pasos{margin:0;padding-left:22px;line-height:1.7}

@@ -21,6 +21,7 @@
   <header class="cab">
     <div class="cab-fila">
       <span class="marca">Mi Gestoría</span>
+      <button class="b-instalar inst-cab" title="Instalar Mi Gestoría en este aparato" hidden>📲<span> Instalar</span></button>
       <button class="quien" id="quien" title="Cambiar de declarante"></button>
       <button class="anio" id="anio" title="Cambiar de ejercicio"></button>
     </div>
@@ -39,12 +40,15 @@
 <dialog id="dlg-clave"><form class="dlg" id="form-clave"><h2>🔒 Documento protegido</h2><p id="clave-txt"></p>
   <input type="password" id="clave" autocomplete="off" aria-label="Contraseña" style="width:100%;font-size:18px;padding:10px;border:1px solid var(--line);border-radius:10px">
   <div class="acciones"><button type="button" class="btn" id="clave-no">Saltar este</button><button class="btn pri">Abrir</button></div></form></dialog>
+<dialog id="dlg-inst"><div class="dlg"><h2>📲 Instalar Mi Gestoría</h2><div id="inst-txt"></div>
+  <div class="acciones"><button class="btn pri" id="inst-ok">Entendido</button></div></div></dialog>
 <input type="file" id="f-copias" accept=".txt,.json,application/json,text/plain" multiple hidden>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="js/motor-irpf.js"></script>
+<script src="js/motor-alquiler.js"></script>
 <script src="js/lectores.js"></script>
 <script src="js/datos.js"></script>
 <script src="js/apartados.js"></script>
