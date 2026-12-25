@@ -7,6 +7,79 @@
 "use strict";
 let db = null;
 
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const fmt = (n, d = 2) => {
+  if (n == null || isNaN(n)) return "";
+  const neg = n < 0, [ent, dec] = Math.abs(Number(n)).toFixed(d).split(".");
+  return (neg && Number(ent + "." + (dec || 0)) !== 0 ? "-" : "") + ent.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (d ? "," + dec : "");
+};
+
+const eur = n => fmt(n || 0) + " €";
+
+function parseEs(s){
+  if (s == null) return null;
+  s = String(s).replace(/[€\s]/g, "");
+  if (!s) return null;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  const v = parseFloat(s);
+  return isNaN(v) ? null : v;
+}
+
+const todayIso = () => { const d = new Date(); return iso(d); };
+
+const fdate = s => { const d = toDate(s); return d ? d.toLocaleDateString("es-ES", { day:"2-digit", month:"2-digit", year:"numeric" }) : ""; };
+
+const fdateLong = s => { const d = toDate(s); return d ? d.toLocaleDateString("es-ES", { day:"numeric", month:"long", year:"numeric" }) : ""; };
+
+const daysTo = s => Math.round((toDate(s) - toDate(todayIso())) / 86400000);
+
+const plural = (n, a, b) => n === 1 ? a : b;
+
+function nifOk(v){
+  v = String(v||"").toUpperCase().replace(/[\s.-]/g, "");
+  if (!v) return null;
+  const L = "TRWAGMYFPDXBNJZSQVHLCKE";
+  let m = v.match(/^(\d{8})([A-Z])$/);
+  if (m) return L[+m[1] % 23] === m[2];
+  m = v.match(/^([XYZ])(\d{7})([A-Z])$/);
+  if (m) return L[+(("XYZ".indexOf(m[1])) + m[2]) % 23] === m[3];
+  return null;
+}
+
+function rcOk(rc){
+  rc = String(rc||"").toUpperCase().replace(/\s/g, "");
+  if (!rc) return null;
+  if (!/^[0-9A-ZÑ]{18}[A-Z]{2}$/.test(rc)) return false;
+  const P = [13,15,12,5,4,17,9,21,3,7,1], L = "MQWERTYUIOPASDFGHJKLBZX";
+  const val = c => /\d/.test(c) ? +c : ("ABCDEFGHIJKLMNÑOPQRSTUVWXYZ".indexOf(c) + 1);
+  const dc = s => { let t = 0; for (let i = 0; i < 11; i++) t += P[i] * val(s[i]); return L[t % 23]; };
+  return dc(rc.slice(0,7) + rc.slice(14,18)) + dc(rc.slice(7,14) + rc.slice(14,18)) === rc.slice(18);
+}
+
+const SITUACIONES = [["arrendado","Arrendado"],["disposicion","A disposición (vacío)"],["habitual","Vivienda habitual"],["otro","Otro uso"]];
+const TIPOS_INM = [["vivienda","Vivienda"],["local","Local"],["garaje","Garaje / trastero"],["otro","Otro"]];
+const ADQ = [["compra","Compra"],["herencia","Herencia"],["donacion","Donación"],["otro","Otra"]];
+const REGIMEN = [["ganancial","Gananciales"],["privativo","Privativo"],["proindiviso","Proindiviso"]];
+const REGIMEN_CT = [["antiguo","Anterior al 9/05/1985 (renta antigua)"],["lau94","LAU de 1994 (1995–feb. 2019)"],["lau19","Desde el 6/03/2019"],["ley23","Desde el 26/05/2023 (Ley de vivienda)"]];
+const INDICES = [["IPC","IPC (INE)"],["IRAV","IRAV (INE)"],["fijo","% fijo pactado"],["ninguno","Sin actualización"]];
+// Reducción del rendimiento neto por alquiler de vivienda (art. 23.2 LIRPF). Desde el 1/12/2026, RDL 29/2026.
+const RED_GRUPOS = [
+  ["Contratos firmados hasta el 30/11/2026", [["0.6","60 %: contrato firmado antes del 26/05/2023"],["0.5","50 %: contrato desde el 26/05/2023 (caso general)"],["0.7","70 %: zona tensionada, primer alquiler a joven de 18 a 35 años"],["0.6r","60 %: obras de rehabilitación en los 2 años anteriores"],["0.9","90 %: zona tensionada, bajada de renta de más del 5 %"]]],
+  ["Contratos firmados desde el 1/12/2026 (si no eres gran tenedor)", [
+    ["1n","100 %: renta más de un 5 % más baja, al renovar con el mismo inquilino tras los 5 años (o con otro, por debajo del límite)"],
+    ["0.85n","85 %: renta más de un 5 % más baja, inquilino de 18 a 35 años"],
+    ["0.7n","70 %: renta más de un 5 % más baja (resto de casos)"],
+    ["0.5n","50 %: renta igual o más baja que la anterior (hasta un 5 %)"],
+    ["0.4n","40 %: renta que sube hasta un 5 %"],["0.3n","30 %: sube entre el 5 % y el 10 %"],["0.25n","25 %: sube entre el 10 % y el 15 %"],["0.2n","20 %: sube entre el 15 % y el 20 %"],["0.15n","15 %: sube más del 20 %"],
+    ["1p","100 %: primer alquiler de la vivienda, renta por debajo del límite de referencia"],["0.5p","50 %: primer alquiler, renta en o por encima del límite"],
+    ["0.7s","70 %: alquiler social (inquilino Administración o entidad sin ánimo de lucro)"],["0.6rn","60 %: obras de rehabilitación en los 2 años anteriores"]]],
+  ["Sin reducción", [["0","0 %: no es vivienda habitual del inquilino"]]]
+];
+const RED_OPTS = RED_GRUPOS.flatMap(g => g[1]);
+const redOptsHtml = v => RED_GRUPOS.map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(([k, t]) => `<option value="${esc(k)}"${String(v ?? "") === k ? " selected" : ""}>${esc(t)}</option>`).join("")}</optgroup>`).join("");
+
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
@@ -42,7 +115,103 @@ function normalize(d){
   return d;
 }
 
+function preaviso(c){
+  if (!c || c.estado !== "vigente" || c.regimen === "antiguo" || !c.inicio) return null;
+  const dur = Math.max(1, +c.duracion || 5), hoy = todayIso();
+  for (const k of [0, 3]){
+    const fin = iso(new Date(toDate(addYears(c.inicio, dur + k)).getTime() - DAY));
+    if (fin < hoy) continue;
+    const f = toDate(fin), lim = new Date(f.getFullYear(), f.getMonth() - 4, f.getDate());
+    if (lim.getDate() !== f.getDate()) lim.setDate(0);
+    return { fin, limite:iso(lim), k, tipo: k === 0 ? `los ${dur} años obligatorios` : `los 3 años de prórroga tácita`,
+      sigue: k === 0 ? iso(new Date(toDate(addYears(c.inicio, dur + 3)).getTime() - DAY)) : null };
+  }
+  return null;
+}
+
+const redCt = (c, d) => { const base = parseFloat(c.red) || 0, p = pr80Aplica(c); return p && d >= p ? Math.max(base, 0.8) : base; };
+
+const FIANZA_ORG = ["Agencia de Vivienda Social (Comunidad de Madrid)","AVRA (Junta de Andalucía)","Otro organismo"];
+
 const tById = id => db.titulares.find(t => t.id === id);
+
+const cById = id => db.contratos.find(c => c.id === id);
+
+const vigente = m => ctsOf(m).find(c => c.estado === "vigente");
+
+function actualizaciones(c){
+  if (c.estado !== "vigente" || c.indice === "ninguno") return null;
+  const ref = c.actRef || c.inicio; if (!ref) return null;
+  const r = toDate(ref), hoy = toDate(todayIso());
+  const at = y => { const t = new Date(y, r.getMonth(), r.getDate()); if (t.getMonth() !== r.getMonth()) t.setDate(0); return t; };
+  let next = at(hoy.getFullYear()); if (next <= hoy) next = at(hoy.getFullYear() + 1);
+  let last = at(next.getFullYear() - 1);
+  const inicio = toDate(c.inicio);
+  if (inicio && last <= inicio) last = null;               // aún no ha cumplido el primer año
+  if (inicio && next <= inicio) next = at(inicio.getFullYear() + 1);
+  const hecha = last && c.ultAct && toDate(c.ultAct) >= new Date(last.getFullYear(), last.getMonth(), last.getDate() - 45);
+  return { next:iso(next), last:last ? iso(last) : null, pendiente: !!last && !hecha };
+}
+
+function rentaActual(c){ return c.renta || 0; }
+
+function avisos(){
+  const out = [];
+  const add = (nivel, ic, titulo, texto, go) => out.push({ nivel, ic, titulo, texto, go });
+  for (const m of db.inmuebles){
+    const v = vigente(m);
+    if (m.situacion === "arrendado" && !v) add("media", "🏚️", `${m.alias}: sin contrato vigente`, "Está marcado como arrendado pero no tiene ningún contrato en vigor.", { tab:"contratos" });
+    if (!m.rc) add("info", "🧾", `${m.alias}: falta la referencia catastral`, "La pide la declaración. Está en el recibo del IBI.", { inm:m.id });
+    else if (rcOk(m.rc) === false) add("media", "🧾", `${m.alias}: revisa la referencia catastral`, "Las dos letras de control no cuadran con el resto. Puede haber un carácter mal copiado.", { inm:m.id });
+    const sum = m.tit.reduce((a, x) => a + (+x.pct || 0), 0);
+    if (Math.abs(sum - 100) > 0.01) add("media", "👫", `${m.alias}: la titularidad suma ${fmt(sum, 0)} %`, "Los porcentajes de los titulares tienen que sumar 100 %.", { inm:m.id });
+  }
+  for (const c of db.contratos){
+    if (c.estado !== "vigente") continue;
+    const m = iById(c.inmueble), name = m ? m.alias : "Contrato";
+    const fin = finContrato(c);
+    if (fin){
+      const d = daysTo(fin);
+      if (d < 0) add("alta", "📅", `${name}: el contrato venció el ${fdate(fin)}`, "Si sigue en prórroga, apunta la nueva fecha de fin o marca el contrato como finalizado.", { ct:c.id });
+      else if (d <= 150) add(d <= 60 ? "alta" : "media", "📅", `${name}: el contrato vence el ${fdate(fin)}`, `Quedan ${d} ${plural(d,"día","días")}. Revisa si se prorroga o se renueva y los plazos de preaviso del contrato.`, { ct:c.id });
+    }
+    const p80 = c.habitual && m?.tipo === "vivienda" ? pr80Aplica(c) : null;
+    if (p80){ const d = daysTo(p80);
+      if (d > 0 && d <= 400) add("media", "💡", `${name}: el ${fdate(p80)} cumple 5 años. No firméis un contrato nuevo`, `Si nadie avisa, sigue solo en prórroga tácita y la reducción de la Renta sube del ${fmt((parseFloat(c.red) || 0) * 100, 0)} % al 80 % (RDL 29/2026). Un contrato nuevo con la misma renta bajaría al 50 %, y subiendo la renta, al 40 % o menos.`, { ct:c.id }); }
+    const pv = preaviso(c);
+    if (pv){ const d = daysTo(pv.limite);
+      if (d >= 0 && d <= 120) add(d <= 30 ? "alta" : "media", "📮", `${name}: si queréis recuperar el piso, avisad antes del ${fdate(pv.limite)}`,
+        `El ${fdate(pv.fin)} acaban ${pv.tipo}. Para que no se prorrogue, el arrendador tiene que avisar al inquilino con al menos 4 meses de antelación (art. 10 LAU), por un medio que deje constancia, como un burofax. ${pv.k === 0 ? `Si no avisáis, el contrato sigue obligatoriamente hasta el ${fdate(pv.sigue)} (3 años más; el inquilino sí puede irse antes avisando con un mes)${p80 && pv.fin >= p80 ? "" : p80 ? ", con el 80 % de reducción" : ""}.` : "Si no avisáis, ya no quedan prórrogas de la ley: si el inquilino sigue y nadie dice nada, el alquiler continúa mes a mes y se puede terminar avisando."}${pv.fin < "2029-01-01" ? " Ojo: aunque aviséis, como este plazo acaba antes del 31/12/2028, el inquilino puede pedir una prórroga extraordinaria de hasta 2 años (RDL 29/2026), salvo excepciones como necesitar el piso para vosotros o un familiar de primer grado comunicado a tiempo." : ""} Si queréis que sigan, no hay que hacer nada.`, { ct:c.id }); }
+    if (c.habitual && m?.tipo === "vivienda" && c.regimen !== "antiguo"){
+      const lim = limiteRef(c);
+      if (lim && c.renta > lim.max) add("alta", "📊", `${name}: renta por encima del índice de referencia`, `Cobráis ${eur(c.renta)} y el máximo del certificado es ${eur(lim.max)}. Así no hay 80 % en la prórroga tácita ni 100 % en un contrato nuevo.`, { ct:c.id });
+      else if (!lim && pr80Aplica(c) && daysTo(pr80Aplica(c)) <= 400) add("info", "📊", `${name}: falta el certificado del índice de referencia`, "Para aplicar el 80 % de la prórroga tácita la renta tiene que estar por debajo del límite. Descarga el certificado en el Ministerio de Vivienda y súbelo a la Bandeja.", { inm:m.id });
+    }
+    const a = actualizaciones(c);
+    if (!a && c.indice !== "ninguno" && !c.inicio && !c.actRef) add("info", "📈", `${name}: ¿cuándo toca la subida?`, "Pon la fecha de inicio del contrato o la de referencia de la subida para avisarte cada año.", { ct:c.id });
+    if (a){
+      const idx = label(INDICES, c.indice);
+      if (a.pendiente) add("alta", "📈", `${name}: actualización pendiente desde el ${fdate(a.last)}`, `Toca aplicar la subida (${idx}). Calcúlala en la web del INE y regístrala en el contrato.`, { ct:c.id, ine:true });
+      else { const d = daysTo(a.next); if (d <= 45) add("media", "📈", `${name}: subida (${idx}) el ${fdate(a.next)}`, `Quedan ${d} ${plural(d,"día","días")}. Avisa al inquilino con la nueva renta.`, { ct:c.id, ine:true }); }
+    }
+    if (c.indice === "IPC" && c.firma && c.firma >= "2023-05-26")
+      add("info", "ℹ️", `${name}: contrato posterior al 26/05/2023`, "Para estos contratos la subida anual suele estar limitada por el IRAV en lugar del IPC. Compruébalo en la calculadora del INE.", { ct:c.id, ine:true });
+    if (c.regimen !== "antiguo" && c.fianza && !c.fianza.fecha) add("info", "🔐", `${name}: fianza sin depósito anotado`, "Apunta dónde y cuándo se depositó la fianza y el número de resguardo.", { ct:c.id });
+    const malos = c.inquilinos.filter(p => p.nif && nifOk(p.nif) === false).length;
+    const sinNif = c.inquilinos.filter(p => !p.nif).length;
+    if (malos) add("media", "🪪", `${name}: NIF de inquilino incorrecto`, "La letra no cuadra con el número. La declaración pide el NIF de cada arrendatario.", { ct:c.id });
+    else if (sinNif) add("info", "🪪", `${name}: ${sinNif === 1 ? "falta el NIF de un inquilino" : `faltan ${sinNif} NIF de inquilinos`}`, "La declaración pide el NIF de cada arrendatario.", { ct:c.id });
+  }
+  { const y = new Date().getFullYear();
+    for (const m of db.inmuebles){ const a = amortMuebles(m, y), b = amortMuebles(m, y + 1); if (a - b >= 100) add("media", "📉", `${m.alias}: en ${y + 1} la amortización de muebles baja ${eur(a - b)}`, `Este año terminan de amortizarse algunos muebles. Pasará de ${eur(a)} a ${eur(b)}: el alquiler tributará un poco más.`, { tab:"amort" }); } }
+  for (const s of seguros()){
+    const d = daysTo(s.renueva);
+    if (d >= 0 && d <= 60) add("media", "🛡️", `${iById(s.inm)?.alias || "Seguro"}: el seguro renueva el ${fdate(s.renueva)}`,
+      `La última prima fue de ${eur(s.importe)}${s.antes ? ` (${s.pct >= 0 ? "+" : ""}${fmt(s.pct, 1)} % frente a la anterior, ${eur(s.antes)})` : ""}. Buen momento para pedir otros presupuestos.`, { tab:"comparar" });
+  }
+  const rank = { alta:0, media:1, info:2 };
+  return out.sort((a, b) => rank[a.nivel] - rank[b.nivel]);
+}
 
 const iById = id => db.inmuebles.find(m => m.id === id);
 
@@ -174,6 +343,30 @@ function cuentas(m, y){
   return { ingresos, grupos, limit, pendAnt, limDed, exceso, otros, neto, amI, amM, netoAm, redPct, redKey:rA.red, redMixto:rA.mixto, reduccion, netoRed:netoAm - reduccion, imputacion, vacio, aparte, prorrateado, dias, tot, supuesto, n:ms.length };
 }
 
+function seguros(){
+  const pol = new Map();
+  for (const x of db.movs.filter(x => x.tipo === "gasto" && x.cat === "seguro")){
+    const per = String(x.concepto).match(/del\s*(\d{2})(\d{2})(\d{4})\s*al\s*(\d{2})(\d{2})(\d{4})/i);
+    const num = (String(x.concepto).match(/p[oó]liza:?\s*([0-9A-Z]{5,})/i) || [])[1] || norm(x.concepto).split(" ").slice(0, 3).join(" ");
+    const k = x.inm + "|" + num;
+    (pol.get(k) || pol.set(k, []).get(k)).push({ x, renueva:per ? `${per[6]}-${per[5]}-${per[4]}` : addYears(x.fecha, 1) });
+  }
+  const out = [];
+  for (const l of pol.values()){
+    l.sort((a, b) => a.x.fecha.localeCompare(b.x.fecha));
+    const u = l.at(-1), p = l.at(-2);
+    out.push({ inm:u.x.inm, concepto:u.x.concepto, fecha:u.x.fecha, importe:+u.x.importe, renueva:u.renueva, antes:p ? +p.x.importe : null, pct:p && +p.x.importe ? (u.x.importe / p.x.importe - 1) * 100 : null });
+  }
+  return out.sort((a, b) => a.renueva.localeCompare(b.renueva));
+}
+
+function duplicado(x){
+  const d0 = toDate(x.fecha);
+  return db.movs.find(o => o.id !== x.id && o.inm === x.inm && o.tipo === x.tipo && Math.abs((+o.importe || 0) - (+x.importe || 0)) < 0.005 && o.fecha && Math.abs(toDate(o.fecha) - d0) <= 5 * 86400000);
+}
+
+const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
 const TIPOS_BIEN = [["mueble","Mueble o electrodoméstico (10 %)"],["mejora","Mejora u obra en el inmueble (3 %)"],["instalacion","Instalación: caldera, aire, ascensor… (10 %)"],["otro","Otro"]];
 const COEF_DEF = { mueble:10, mejora:3, instalacion:10, otro:10 };
 const DAY = 86400000;
@@ -273,7 +466,17 @@ function paraDeclaracion(datos, anio){ return con(datos, () => paraMiRenta(+anio
 // Años con movimientos
 function anios(datos){ return con(datos, () => [...new Set(db.movs.map(x => +x.fecha?.slice(0, 4)).filter(Boolean))].sort()); }
 
-const MotorAlquiler = { cuentasPiso, paraDeclaracion, anios, normalize:d => normalize(JSON.parse(JSON.stringify(d))) };
+// Para la interfaz: listas y funciones de Mi Alquiler, siempre llamadas dentro de con(datos, F => …)
+const F = { avisos, vigente, ctsOf, finContrato, actualizaciones, preaviso, amortInm, amortMuebles, bienesOf, estadoBien, duplicado, cuentas, seguros,
+  catG, catLabel, nifOk, rcOk, fmt, eur, parseEs, fdate, fdateLong, daysTo, todayIso, uid, label, redOptsHtml, limiteRef, pr80Desde, pr80Aplica, bajoLimite,
+  SITUACIONES, TIPOS_INM, ADQ, REGIMEN, REGIMEN_CT, INDICES, RED_OPTS, CATS_G, CATS_I, TIPOS_BIEN, COEF_DEF, FIANZA_ORG, iById, tById, cById };
+function conF(datos, fn){ return con(datos, () => fn(F)); }
+function vacio(nombres){
+  const tit = (nombres && nombres.length ? nombres : ["Titular"]).map(n => ({ id:"t-" + uid(), nombre:n, nif:"", rel:"" }));
+  return normalize({ app:"miAlquiler", v:1, seed:false, updated:0, movs:[], arrastres:{}, reglas:[], reglasBanco:[], archivo:[], bienes:[], titulares:tit,
+    declaracion:{ tipo:tit.length > 1 ? "conjunta" : "individual", miembros:tit.map(t => t.id) }, inmuebles:[], contratos:[] });
+}
+const MotorAlquiler = { cuentasPiso, paraDeclaracion, anios, conF, vacio, F, normalize:d => normalize(JSON.parse(JSON.stringify(d))) };
 raiz.MotorAlquiler = MotorAlquiler;
 if (typeof module !== "undefined" && module.exports) module.exports = MotorAlquiler;
 })(typeof globalThis !== "undefined" ? globalThis : this);

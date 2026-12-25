@@ -14,11 +14,16 @@ Tu renta y tus alquileres en una sola app, al estilo del programa RENTA de Hacie
 2. ✅ Esqueleto: declarantes, apartados de solo lectura, motor de Mi Renta, datos traídos de Mi Renta y Mi Alquiler.
 3. ✅ Subir documentos aquí (se reconocen solos) y editar la declaración a mano.
 4. ✅ Módulo de alquileres con sus cuentas, conectado a la declaración de cada titular (vasos comunicantes). Botón 📲 para instalar.
-5. Subir aquí los documentos de los alquileres, cálculo de la declaración conjunta, migración completa y despedida de Mi Renta y Mi Alquiler.
+5. En marcha:
+   - ✅ 5a · Alquileres ordenado: Inicio (avisos y lo que deja cada piso), Pisos (ficha con Cuentas, Datos, Contrato, Movimientos y Amortización) y Movimientos; alta paso a paso y «Empezar desde cero».
+   - 5b · Bandeja única también para extractos y facturas de los alquileres.
+   - 5c · Ajustes: una copia de seguridad y un archivo en Drive.
+   - 5d · Declaración conjunta (reducción de 3.400 € y mínimos por edad).
 
 ## Estructura
 - `js/motor-irpf.js` — cálculo del IRPF, copiado tal cual de Mi Renta con `herramientas/extraer-motor.py` (no editar a mano).
 - `js/motor-alquiler.js` — cuentas de los alquileres, copiadas de Mi Alquiler con `herramientas/extraer-alquiler.py` (con un ARREGLO marcado: la vivienda habitual no resta gastos).
+- `js/alquileres.js` — pantallas del módulo de Alquileres (Inicio, Pisos con su ficha, Movimientos y formularios).
 - `js/lectores.js` — lectores de nóminas, certificados, extractos de bancos, patrimonio y FIFO, copiados tal cual de Mi Renta con `herramientas/extraer-lectores.py` (no editar a mano).
 - `js/datos.js` — declarantes y ejercicios; trae los datos de Mi Renta / Mi Alquiler.
 - `js/apartados.js` — apartados y casillas (solo números comprobados en el Manual de Renta).

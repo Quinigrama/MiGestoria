@@ -42,6 +42,9 @@
   <div class="acciones"><button type="button" class="btn" id="clave-no">Saltar este</button><button class="btn pri">Abrir</button></div></form></dialog>
 <dialog id="dlg-inst"><div class="dlg"><h2>📲 Instalar Mi Gestoría</h2><div id="inst-txt"></div>
   <div class="acciones"><button class="btn pri" id="inst-ok">Entendido</button></div></div></dialog>
+<dialog id="dlg-form" class="dlg-ancho"><form class="dlg" id="form-alq" novalidate><h2></h2><div class="campos"></div><div class="extra campos"></div>
+  <p class="error" aria-live="polite"></p>
+  <div class="acciones"><button type="button" class="btn peligro borrar" hidden>Eliminar</button><span style="flex:1"></span><button type="button" class="btn cancelar">Cancelar</button><button class="btn pri">Guardar</button></div></form></dialog>
 <input type="file" id="f-copias" accept=".txt,.json,application/json,text/plain" multiple hidden>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -52,6 +55,7 @@
 <script src="js/lectores.js"></script>
 <script src="js/datos.js"></script>
 <script src="js/apartados.js"></script>
+<script src="js/alquileres.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

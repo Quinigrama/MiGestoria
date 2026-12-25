@@ -22,6 +22,20 @@ def tramo(inicio, antes_de):
     return "\n".join(L[i:j]).rstrip()
 
 partes = [
+    # Utilidades de formato, fechas y comprobaciones (NIF, referencia catastral)
+    bloque("const esc =", una_linea=True),
+    bloque("const fmt = (n, d = 2) => {", r"^};"),
+    bloque("const eur =", una_linea=True),
+    bloque("function parseEs(", r"^}"),
+    bloque("const todayIso =", una_linea=True),
+    bloque("const fdate =", una_linea=True),
+    bloque("const fdateLong =", una_linea=True),
+    bloque("const daysTo =", una_linea=True),
+    bloque("const plural =", una_linea=True),
+    bloque("function nifOk(", r"^}"),
+    bloque("function rcOk(", r"^}"),
+    # Listas: situaciones, tipos, régimen, índices, reducciones
+    tramo("const SITUACIONES =", "// Prórroga tácita (art. 10.1 LAU)"),
     bloque("const uid =", una_linea=True),
     bloque("const iso =", una_linea=True),
     bloque("const toDate =", una_linea=True),
@@ -33,13 +47,24 @@ partes = [
     bloque("const pr80Desde =", una_linea=True),
     bloque("const pr80Aplica =", una_linea=True),
     bloque("function normalize(", r"^}"),
+    bloque("function preaviso(", r"^}"),
+    bloque("const redCt =", una_linea=True),
+    bloque("const FIANZA_ORG =", una_linea=True),
     bloque("const tById =", una_linea=True),
+    bloque("const cById =", una_linea=True),
+    bloque("const vigente =", una_linea=True),
+    bloque("function actualizaciones(", r"^}"),
+    bloque("function rentaActual(", r"^}", una_linea=True),
+    bloque("function avisos(", r"^}"),
     bloque("const iById =", una_linea=True),
     bloque("const ctsOf =", una_linea=True),
     bloque("function finContrato(", r"^}"),
     bloque("function amortUno(", r"^}"),
     bloque("function amortInm(", r"^}"),
     tramo("const CATS_G = [", "// ====================================================================="),
+    bloque("function seguros(", r"^}"),
+    bloque("function duplicado(", r"^}"),
+    bloque("const norm =", una_linea=True),
     tramo("const TIPOS_BIEN =", "function renderAmort("),
     tramo("function declaraciones(", "function paraMiRentaTodos("),
 ]
@@ -79,7 +104,17 @@ function paraDeclaracion(datos, anio){{ return con(datos, () => paraMiRenta(+ani
 // Años con movimientos
 function anios(datos){{ return con(datos, () => [...new Set(db.movs.map(x => +x.fecha?.slice(0, 4)).filter(Boolean))].sort()); }}
 
-const MotorAlquiler = {{ cuentasPiso, paraDeclaracion, anios, normalize:d => normalize(JSON.parse(JSON.stringify(d))) }};
+// Para la interfaz: listas y funciones de Mi Alquiler, siempre llamadas dentro de con(datos, F => …)
+const F = {{ avisos, vigente, ctsOf, finContrato, actualizaciones, preaviso, amortInm, amortMuebles, bienesOf, estadoBien, duplicado, cuentas, seguros,
+  catG, catLabel, nifOk, rcOk, fmt, eur, parseEs, fdate, fdateLong, daysTo, todayIso, uid, label, redOptsHtml, limiteRef, pr80Desde, pr80Aplica, bajoLimite,
+  SITUACIONES, TIPOS_INM, ADQ, REGIMEN, REGIMEN_CT, INDICES, RED_OPTS, CATS_G, CATS_I, TIPOS_BIEN, COEF_DEF, FIANZA_ORG, iById, tById, cById }};
+function conF(datos, fn){{ return con(datos, () => fn(F)); }}
+function vacio(nombres){{
+  const tit = (nombres && nombres.length ? nombres : ["Titular"]).map(n => ({{ id:"t-" + uid(), nombre:n, nif:"", rel:"" }}));
+  return normalize({{ app:"miAlquiler", v:1, seed:false, updated:0, movs:[], arrastres:{{}}, reglas:[], reglasBanco:[], archivo:[], bienes:[], titulares:tit,
+    declaracion:{{ tipo:tit.length > 1 ? "conjunta" : "individual", miembros:tit.map(t => t.id) }}, inmuebles:[], contratos:[] }});
+}}
+const MotorAlquiler = {{ cuentasPiso, paraDeclaracion, anios, conF, vacio, F, normalize:d => normalize(JSON.parse(JSON.stringify(d))) }};
 raiz.MotorAlquiler = MotorAlquiler;
 if (typeof module !== "undefined" && module.exports) module.exports = MotorAlquiler;
 }})(typeof globalThis !== "undefined" ? globalThis : this);
