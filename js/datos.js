@@ -89,6 +89,7 @@ function construir(renta, alquiler, antes){
     d.conservados.push("alquileres de " + a.nombre);
   }
   d.alquiler = { usuarios:alqUsers };
+  if (antes?.aprendido) d.aprendido = antes.aprendido;
   d.origen = { fecha:new Date().toISOString(), renta:!!renta, alquiler:!!alquiler };
   return d;
 }

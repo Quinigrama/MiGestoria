@@ -114,7 +114,7 @@ function editarPiso(id){
       cat:{ ...m.cat, total:v.catTotal, constr:v.catConstr, ref:v.catRef, anio:v.catAnio, revisado:v.revisado },
       indice:{ ...m.indice, min:v.idxMin, max:v.idxMax, fecha:v.idxFecha, tensionada:v.tensionada } });
     const i = d.inmuebles.findIndex(x => x.id === m.id);
-    if (i < 0){ d.inmuebles.push(m); nav.sub = "pisos"; nav.piso = m.id; nav.sec = m.situacion === "arrendado" ? "contrato" : "datos"; }
+    if (i < 0){ d.inmuebles.push(m); nav.sub = "pisos"; nav.piso = m.id; nav.sec = m.situacion === "arrendado" ? "contrato" : "datos"; recuperarAprendido(d, m); }
     else d.inmuebles[i] = m;
   }, {
     html:`<fieldset class="wide"><legend>Titularidad</legend><div id="tit-filas">${filasTit()}</div>
@@ -132,6 +132,44 @@ function editarPiso(id){
     },
   });
 }
+
+// Al empezar de cero se guardó lo aprendido con el nombre de cada piso: si el piso nuevo se llama igual, lo recupera
+function recuperarAprendido(d, m){
+  const ap = ctx.D.aprendido; if (!ap) return;
+  const n = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  for (const r of ap.reglas) if (n(r.inmAlias) === n(m.alias)) d.reglas.push({ ...r, id:"r-" + F.uid(), inm:m.id });
+  for (const r of ap.reglasBanco) if (r.inmAlias && n(r.inmAlias) === n(m.alias)) d.reglasBanco.push({ ...r, id:"rb-" + F.uid(), inm:m.id });
+  if (!d.reglasBanco.some(r => r.deAprendido)) for (const r of ap.reglasBanco) if (!r.inmAlias) d.reglasBanco.push({ ...r, id:"rb-" + F.uid(), deAprendido:true });
+}
+// Documentos adjuntos de un apunte o un contrato (en este aparato y, con Drive, también allí)
+const docsHtml = docs => `<div id="docs-lista">${(docs || []).length ? `<ul class="lista">${docs.map(dc => `<li><span>📎 ${esc(dc.name)}</span><button type="button" class="btn" data-abrir-doc="${dc.id}">Abrir</button></li>`).join("")}</ul>` : `<p class="muted" style="margin:0">Sin documentos.</p>`}</div>
+  <button type="button" class="btn" id="doc-mas">📎 Adjuntar</button><p class="muted" id="doc-msg" style="margin:4px 0 0"></p>`;
+function conectarDocs(f, obj, ruta){
+  obj.docs ||= [];
+  f.querySelector("#doc-mas").onclick = () => {
+    const inp = document.getElementById("f-adjunto");
+    inp.onchange = async () => {
+      for (const file of inp.files){
+        const hash = await huella(file), meta = { id:"d-" + F.uid(), name:file.name, type:file.type, size:file.size, hash, added:F.todayIso() };
+        obj.docs.push(meta); blobs.set(meta.id, { meta, file, ruta:ruta() });
+      }
+      inp.value = ""; f.querySelector("#docs-lista").outerHTML = docsHtml(obj.docs).split('<button type="button" class="btn" id="doc-mas">')[0];
+      f.querySelector("#doc-msg").textContent = "Se guardará al pulsar Guardar.";
+    };
+    inp.click();
+  };
+  f.addEventListener("click", async e => {
+    const b = e.target.closest("[data-abrir-doc]"); if (!b) return;
+    const dc = obj.docs.find(x => x.id === b.dataset.abrirDoc), nuevo = blobs.get(dc?.id);
+    if (nuevo){ const url = URL.createObjectURL(nuevo.file); window.open(url, "_blank", "noopener"); return; }
+    if (await window.MGNube.abrirDoc(dc)) return;
+    if (dc?.driveId){ window.open("https://drive.google.com/file/d/" + encodeURIComponent(dc.driveId) + "/view", "_blank", "noopener"); return; }   // los que subió Mi Alquiler a tu Drive
+    f.querySelector("#doc-msg").textContent = "No está en este aparato" + (window.MGNube.Drive.conectado() ? ": búscalo en tu Drive, carpeta MiGestoria." : ".");
+  });
+}
+const blobs = new Map(), pendientesArch = new Map();   // hash → archivo de la bandeja (hasta guardarlo)                       // documentos elegidos que aún no se han guardado (id → archivo)
+async function huella(file){ try { const b = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); return [...new Uint8Array(b)].slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join(""); } catch (e) { return ""; } }
+function guardarAdjuntos(docs){ for (const dc of docs || []){ const b = blobs.get(dc.id); if (b){ window.MGNube.guardarDoc(dc, b.file, b.ruta); blobs.delete(dc.id); } } }
 
 function editarContrato(id, pisoId){
   const d = datos(), nuevo = !id;
@@ -179,6 +217,7 @@ function editarContrato(id, pisoId){
       fianza:{ importe:v.fImp, org:v.fOrg, fecha:v.fFecha, ref:v.fRef } });
     if (c.estado === "vigente") d.contratos.forEach(o => { if (o.id !== c.id && o.inmueble === c.inmueble && o.estado === "vigente") o.estado = "finalizado"; });
     const i = d.contratos.findIndex(x => x.id === c.id); if (i < 0) d.contratos.push(c); else d.contratos[i] = c;
+    guardarAdjuntos(c.docs);
   }, {
     html:`<fieldset class="wide"><legend>Inquilinos</legend><div id="inq-filas">${filasInq()}</div><button type="button" class="btn" id="inq-mas">+ Añadir inquilino</button></fieldset>
       <fieldset class="wide"><legend>📈 Registrar una subida</legend>
@@ -186,8 +225,10 @@ function editarContrato(id, pisoId){
         <div class="campos"><label>Subida (%)<input id="s-pct" inputmode="decimal"></label><label>Nueva renta (€/mes)<input id="s-renta" inputmode="decimal"></label>
           <label>Desde<input type="date" id="s-desde"></label><label>Nota<input id="s-nota" placeholder="Ej.: IPC 12 meses 2,9 %"></label></div>
         <button type="button" class="btn" id="s-add">Registrar subida</button><div id="hist">${hist()}</div></fieldset>
+      <fieldset class="wide"><legend>📎 Documentos (el contrato firmado, el depósito de la fianza…)</legend>${docsHtml(c.docs)}</fieldset>
       <datalist id="org-fianza">${F.FIANZA_ORG.map(o => `<option value="${esc(o)}">`).join("")}</datalist>`,
     alAbrir:f => {
+      conectarDocs(f, c, () => [ctx.decl.nombre, "Alquileres", piso?.alias || "Piso", "Contratos"]);
       const pinta = () => { f.querySelector("#inq-filas").innerHTML = filasInq(); };
       f.querySelector("#inq-mas").onclick = () => { leerInq(f); c.inquilinos.push({ nombre:"", nif:"", tel:"", email:"" }); pinta(); };
       f.querySelector("#inq-filas").onclick = e => { const b = e.target.closest("[data-pdel]"); if (b){ leerInq(f); c.inquilinos.splice(+b.dataset.pdel, 1); pinta(); } };
@@ -234,9 +275,10 @@ function editarApunte(id, tipoNuevo, pisoId){
     const dup = leer(G => G.duplicado(x));
     if (dup && !avisadoDup){ avisadoDup = true; return `Parece repetido: ya hay «${dup.concepto || G0(dup)}» del ${F.fdate(dup.fecha)} por ${eur(dup.importe)}. Si es otro distinto, pulsa Guardar otra vez.`; }
     const i = d.movs.findIndex(o => o.id === x.id); if (i < 0) d.movs.push(x); else d.movs[i] = x;
+    guardarAdjuntos(x.docs);
   }, {
-    html:`<p class="muted wide" id="cas-nota"></p>`,
-    alAbrir:f => notaCat(f),
+    html:`<p class="muted wide" id="cas-nota"></p><fieldset class="wide"><legend>📎 Justificante (factura, recibo)</legend>${docsHtml(x.docs)}</fieldset>`,
+    alAbrir:f => { notaCat(f); conectarDocs(f, x, () => [ctx.decl.nombre, String((f.querySelector("#fa-fecha").value || "").slice(0, 4) || ctx.anio), "Alquileres", d.inmuebles.find(m => m.id === f.querySelector("#fa-inm").value)?.alias || "Piso"]); },
     alCambiar:(v, f) => {
       if (v.tipo !== x.tipo){ x.tipo = v.tipo; x.cat = v.tipo === "ingreso" ? "renta" : "comunidad"; f.querySelector("#fa-cat").innerHTML = cats(v.tipo); }
       avisadoDup = false; notaCat(f);
@@ -463,6 +505,7 @@ async function recibir(archivos, c){
   const lectura = { ...x.data, inmuebles:x.data.inmuebles.filter(m => m.situacion !== "habitual") };
   if (!lectura.inmuebles.length) return [];
   const r = await MA.leerDocumentos(archivos, lectura);
+  for (const f of archivos) pendientesArch.set(await huella(f), f);
   const yaPend = new Set((x.pendientes || []).map(p => p.file?.hash).filter(Boolean));
   const nuevas = r.propuestas.filter(p => !yaPend.has(p.file?.hash));
   const alias = id => x.data.inmuebles.find(m => m.id === id)?.alias || "";
@@ -557,8 +600,14 @@ function conectar(v, c){
     x.editado = Date.now(); ctx.guardar();
   }));
   v.querySelector("[data-rev-guardar]")?.addEventListener("click", () => {
-    const x = u(), r = MA.guardarPropuestas(x.data, x.pendientes);
+    const x = u(), props = x.pendientes, r = MA.guardarPropuestas(x.data, props);
     if (r.error){ v.querySelector("#rev-err").textContent = r.error; return; }
+    // Los PDF de las facturas y los extractos se guardan en este aparato y en Drive
+    const alias = id => x.data.inmuebles.find(m => m.id === id)?.alias || "Piso", hechos = new Set();
+    for (const p of props.filter(p => p.incluir && p.accion !== "ignorar")){
+      const f = pendientesArch.get(p.file?.hash); if (!f || hechos.has(p.file.id)) continue; hechos.add(p.file.id);
+      window.MGNube.guardarDoc(p.file, f, [ctx.decl.nombre, String(p.fecha).slice(0, 4), "Alquileres", p.origen === "extracto" ? "Extractos" : alias(p.inm)]);
+    }
     x.pendientes = []; nav.sub = "movs"; guardarAlq();
   });
   v.querySelector("[data-rev-descartar]")?.addEventListener("click", e => {

@@ -5,7 +5,9 @@
 // =====================================================================
 (function () {
 "use strict";
-const { MotorIRPF:Motor, MotorAlquiler:MA, MGDatos:Datos, MGApartados:Ap, MGLectores:Lec } = window;
+const { MotorIRPF:Motor, MotorAlquiler:MA, MGDatos:Datos, MGApartados:Ap, MGLectores:Lec, MGNube:Nube } = window;
+// Cada vez que se guarda algo, Drive (si está conectado) lo sube a los pocos segundos
+{ const g = Datos.guardar; Datos.guardar = d => { const r = g(d); Nube.Drive.marcarCambio(); return r; }; }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 // Formato español siempre con punto de miles (Intl no lo pone en números de 4 cifras)
@@ -20,7 +22,7 @@ let sel = { decl:null, anio:null, tab:"declaracion" };
 
 // ---------------------------------------------------------------- arranque
 function arrancar(){
-  if (!D.declaraciones.length){
+  if (!D.declaraciones.length && !D.desdeCero){
     // Primera vez: si Mi Renta / Mi Alquiler están en este mismo navegador, se traen solos.
     const r = Datos.rentaDelNavegador(), a = Datos.alquilerDelNavegador();
     if (r || a){ D = Datos.construir(r, a, D); Datos.guardar(D); }
@@ -49,12 +51,14 @@ function pintarInicio(){
         <button class="btn" id="b-subir">📂 Traer las copias de Mi Renta y Mi Alquiler</button>
       </div>
       ${htmlNueva()}
+      <details class="tarjeta" style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">☁️ Ya tengo mis datos en Google Drive</summary><div id="caja-drive" style="margin-top:10px"></div></details>
       <button class="btn b-instalar inst-ini" hidden>📲 Instalar la app en este aparato</button>
       <p class="muted pie-inicio">Sirven las copias <b>mi-renta-copia-….txt</b> y <b>mi-alquiler-copia-….json</b>. Puedes elegir las dos a la vez.</p>
       <div id="msg-traer"></div>`;
     $("#b-subir").onclick = () => $("#f-copias").click();
     $("#b-desde-cero").onclick = () => { const f = $("#form-nueva"); f.hidden = false; $("#nd-nombre").focus(); };
     conectarNueva(ANIO_HOY);
+    Nube.Drive.pintar();
     return;
   }
   const ult = D.ultima || {};
@@ -173,11 +177,12 @@ function calculo(){
 function pintarApp(){
   const x = sel.decl;
   $("#quien").innerHTML = `<span class="ava" style="background:${x.color}">${esc(ini(x.nombre))}</span><span>${esc(x.nombre)}</span>`;
-  $("#anio").textContent = "Renta " + sel.anio;
+  $("#anio").innerHTML = `<span class="r">Renta </span>${sel.anio}`;
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.tab === sel.tab));
   const { datos, c, soloAlquiler } = calculo();
   const vista = $("#vista"), foco = document.activeElement?.id, abiertos = [...vista.querySelectorAll(".ap[open]")].map(d => d.id), y0 = window.scrollY;
   const avisoConjunta = sel.decl.tipo === "conjunta" ? `<div class="aviso">👫 <b>Declaración conjunta:</b> de momento se calcula como una individual, sin la reducción de 3.400 € por tributación conjunta ni los mínimos por edad de cada uno. Tómalo como orientación; el cálculo de la conjunta llega en la fase 5.</div>` : "";
+  if (sel.tab === "ajustes"){ vista.innerHTML = vistaAjustes(); conectarAjustes(vista); pintarBarra(datos, c); return; }
   if (sel.tab === "declaracion") vista.innerHTML = avisoConjunta + (soloAlquiler ? `<div class="aviso">De ${esc(sel.decl.nombre)} solo hay alquileres en ${sel.anio}. Sube en 📥 Documentos sus pensiones o nóminas y lo demás para completar la declaración.</div>` : "") + vistaDeclaracion(datos, c);
   else if (sel.tab === "documentos") vista.innerHTML = vistaDocumentos(datos, c);
   else vista.innerHTML = window.MGAlquileres.vista(ctxAlq(c));
@@ -324,6 +329,8 @@ async function subirDocs(archivos){
       }
       Datos.guardar(D);
     }
+    // Con Drive conectado, los documentos reconocidos de la renta se guardan también allí
+    for (const f of archivos){ const o = r.out.find(o => o.f === f.name); if (o?.to && !/Alquileres/.test(o.to)) Nube.Drive.subirDoc(f, [sel.decl.nombre, String(sel.anio), "Renta", o.to.split(" · ")[0]]); }
     // Los que van al mismo sitio sin nada que contar se juntan en una línea (12 nóminas = 1 línea)
     const juntos = {}, lineas = [];
     for (const o of r.out){ if (o.to && !o.txt && !o.cls){ (juntos[o.to] ||= []).push(o.f); } else lineas.push(o); }
@@ -428,6 +435,88 @@ function conectarEdicion(v){
   }));
 }
 
+// ---------------------------------------------------------------- ⚙️ Ajustes: Drive, copia, declaraciones y empezar de cero
+let copiaPendiente = null;
+function vistaAjustes(){
+  const n = D.declaraciones.length;
+  return `<div class="tarjeta"><div class="tit-fila"><h2>⚙️ Ajustes</h2><button class="btn" id="aj-volver">‹ Volver</button></div>
+      <p class="muted" style="margin:0">Valen para toda la app: todas las declaraciones, años y alquileres.</p></div>
+    <div class="tarjeta"><h2>☁️ Google Drive</h2><div id="caja-drive"></div></div>
+    <div class="tarjeta b-instalar-caja"><h2>📲 Instalar la app</h2><p class="muted" style="margin-top:0">Para tenerla con su icono en el móvil o en el PC, como un programa más.</p><button class="btn b-instalar">📲 Instalar Mi Gestoría en este aparato</button></div>
+    <div class="tarjeta"><h2>💾 Copia de seguridad</h2>
+      <p class="muted" style="margin-top:0">Un solo archivo con todo. Guárdalo de vez en cuando aunque uses Drive. Los PDF adjuntos no van dentro: están en este aparato y en tu Drive.</p>
+      <div class="chips"><button class="btn pri" id="aj-descargar">⬇️ Descargar la copia</button><button class="btn" id="aj-restaurar">⬆️ Restaurar una copia</button></div>
+      <div id="aj-copia-msg" aria-live="polite"></div></div>
+    <div class="tarjeta"><h2>👥 Declaraciones <span class="cuenta">${n}</span></h2>
+      <ul class="lista decls-aj">${D.declaraciones.map(x => `<li data-decl="${esc(x.id)}">
+        <span class="ava" style="background:${x.color}">${esc(ini(x.nombre))}</span>
+        <input class="aj-nombre" value="${esc(x.nombre)}" aria-label="Nombre de la declaración">
+        <select class="aj-tipo" aria-label="Tipo"><option value="individual"${x.tipo !== "conjunta" ? " selected" : ""}>Individual</option><option value="conjunta"${x.tipo === "conjunta" ? " selected" : ""}>Conjunta</option></select>
+        <button class="btn peligro aj-borrar">Eliminar</button></li>`).join("")}</ul>
+      <p class="muted" style="font-size:14px;margin-bottom:0">Al eliminar una declaración se borran sus años y sus alquileres de este aparato.</p></div>
+    <div class="tarjeta"><h2>🧹 Empezar de cero</h2>
+      <p class="muted" style="margin-top:0">Borra todas las declaraciones, años y alquileres de este aparato para empezar el año limpio. Antes se descarga una copia, por si acaso.</p>
+      <label class="check"><input type="checkbox" id="aj-aprendido" checked> Conservar lo aprendido de los extractos (a qué piso y categoría va cada movimiento). Si vuelves a llamar a los pisos igual, lo recupera.</label>
+      <button class="btn peligro" id="aj-cero" style="margin-top:10px">Borrar todo y empezar de cero</button>
+      <p class="muted" style="font-size:14px">Mi Renta y Mi Alquiler no se tocan.${Nube.Drive.conectado() ? " En Drive, la versión anterior queda guardada como copia." : ""}</p></div>`;
+}
+function conectarAjustes(v){
+  Nube.Drive.pintar();
+  v.querySelector("#aj-volver").onclick = () => { sel.tab = "declaracion"; pintarApp(); };
+  v.querySelector("#aj-descargar").onclick = () => { Nube.descargarCopia(); v.querySelector("#aj-copia-msg").innerHTML = `<div class="aviso ok">✓ Copia descargada.</div>`; };
+  v.querySelector("#aj-restaurar").onclick = () => $("#f-copia-mg").click();
+  const msg = v.querySelector("#aj-copia-msg");
+  if (copiaPendiente) msg.innerHTML = `<div class="aviso">Esta copia es del <b>${new Date(copiaPendiente.fecha).toLocaleString("es-ES")}</b> y tiene ${copiaPendiente.datos.declaraciones.length} declaraciones (${esc(copiaPendiente.datos.declaraciones.map(x => x.nombre).join(", "))}). Sustituye a todo lo que hay ahora en este aparato.
+    <div class="chips" style="margin-top:8px"><button class="btn pri" id="aj-si">Restaurar</button><button class="btn" id="aj-no">Cancelar</button></div></div>`;
+  v.querySelector("#aj-si")?.addEventListener("click", () => { Datos.guardar(copiaPendiente.datos); copiaPendiente = null; D = Datos.leer(); pintarInicio(); $("#msg-traer").innerHTML = `<div class="aviso ok">✓ Copia restaurada.</div>`; });
+  v.querySelector("#aj-no")?.addEventListener("click", () => { copiaPendiente = null; pintarApp(); });
+  // Declaraciones
+  v.querySelectorAll("[data-decl]").forEach(li => {
+    const x = D.declaraciones.find(d => d.id === li.dataset.decl);
+    li.querySelector(".aj-nombre").onchange = e => { const n = e.target.value.trim(); if (n){ x.nombre = n; Datos.guardar(D); } };
+    li.querySelector(".aj-tipo").onchange = e => { x.tipo = e.target.value; Datos.guardar(D); };
+    const b = li.querySelector(".aj-borrar");
+    b.onclick = () => {
+      if (!b.dataset.armado){ b.dataset.armado = "1"; b.textContent = "¿Seguro? Toca otra vez"; return; }
+      const alq = x.enlaces?.miAlquiler;
+      D.declaraciones = D.declaraciones.filter(d => d !== x);
+      if (alq && !D.declaraciones.some(d => d.enlaces?.miAlquiler === alq)) D.alquiler.usuarios = D.alquiler.usuarios.filter(u => u.id !== alq);
+      if (!D.declaraciones.length) D.desdeCero = true;
+      if (D.ultima?.decl === x.id) D.ultima = null;
+      Datos.guardar(D);
+      if (sel.decl === x) pintarInicio(); else pintarApp();
+    };
+  });
+  // Empezar de cero
+  const bc = v.querySelector("#aj-cero");
+  bc.onclick = async () => {
+    if (!bc.dataset.armado){ bc.dataset.armado = "1"; bc.textContent = "¿Seguro? Se borra todo. Toca otra vez"; return; }
+    Nube.descargarCopia();
+    const aprendido = v.querySelector("#aj-aprendido").checked ? recogerAprendido() : null;
+    try { await Nube.IDB.limpiar(); } catch (e) {}
+    D = { v:1, declaraciones:[], alquiler:{ usuarios:[] }, ultima:null, origen:null, desdeCero:true, aprendido };
+    Datos.guardar(D); sel = { decl:null, anio:null, tab:"declaracion" };
+    pintarInicio();
+    $("#msg-traer").innerHTML = `<div class="aviso ok">✓ Todo borrado. Se ha descargado una copia de lo que había${aprendido ? `, y he guardado lo aprendido (${aprendido.reglas.length + aprendido.reglasBanco.length} reglas)` : ""}.</div>`;
+  };
+}
+// Lo aprendido de los extractos, con el nombre del piso en vez de su código (al empezar de cero los pisos son nuevos)
+function recogerAprendido(){
+  const out = { reglas:[], reglasBanco:[] };
+  for (const u of D.alquiler.usuarios){
+    const alias = Object.fromEntries((u.data?.inmuebles || []).map(m => [m.id, m.alias]));
+    for (const r of u.data?.reglas || []) if (alias[r.inm]) out.reglas.push({ ...r, inmAlias:alias[r.inm], inm:null });
+    for (const r of u.data?.reglasBanco || []) out.reglasBanco.push({ ...r, inmAlias:alias[r.inm] || null, inm:null });
+  }
+  return out;
+}
+$("#f-copia-mg").addEventListener("change", async ev => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+  const r = Nube.leerCopia(await f.text());
+  if (r.error){ $("#aj-copia-msg").innerHTML = `<div class="aviso">${esc(f.name)}: ${esc(r.error)}</div>`; return; }
+  copiaPendiente = r; pintarApp();
+});
+
 // ---------------------------------------------------------------- 🏠 Alquileres (módulo en js/alquileres.js)
 const ctxAlq = c => ({ decl:sel.decl, anio:sel.anio, D, c, alqDe, guardar:() => { Datos.guardar(D); setTimeout(pintarApp, 0); }, pintar:pintarApp,
   irDeclaracion:() => { sel.tab = "declaracion"; pintarApp(); const d = document.getElementById("ap-inmobiliario"); if (d){ d.open = true; d.scrollIntoView({ behavior:"smooth" }); } } });
@@ -441,6 +530,8 @@ function pintarBarra(datos, c){
 
 // ---------------------------------------------------------------- eventos
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => { sel.tab = t.dataset.tab; pintarApp(); });
+$("#b-ajustes").onclick = () => { sel.tab = "ajustes"; pintarApp(); window.scrollTo(0, 0); };
+Nube.Drive.montar({ alTraer:() => { D = Datos.leer(); if ($("#app").hidden || !D.declaraciones.find(x => x.id === sel.decl?.id)) pintarInicio(); else { sel.decl = D.declaraciones.find(x => x.id === sel.decl.id); pintarApp(); } } });
 $("#quien").onclick = pintarInicio;
 $("#anio").onclick = () => {
   const ys = aniosDe(sel.decl);
