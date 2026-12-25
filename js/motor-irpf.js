@@ -1,6 +1,6 @@
 // =====================================================================
 // Motor del IRPF de Mi Gestoría (Madrid)
-// COPIADO SIN CAMBIOS de Mi Renta con herramientas/extraer-motor.py.
+// COPIADO de Mi Renta con herramientas/extraer-motor.py (con un AÑADIDO: la reducción por tributación conjunta).
 // No editar a mano: cualquier cambio de cálculo se hace con su prueba (pruebas/).
 // =====================================================================
 (function (raiz) {
@@ -173,8 +173,12 @@ function compute(over={}){
   const RN = Math.max(0, RIcomp - gastos - otros2000);
   const red = otrasRentas>6500 ? 0 : Math.min(RN, reduccionTrabajo(RN));
   const trabNeto = Math.max(0, RN - red);
-  const BLG = Math.max(0, trabNeto + alqNetoRed + alqImp);
-  const BA = Math.max(0,rcm) + Math.max(0,gp);
+  const BIG = Math.max(0, trabNeto + alqNetoRed + alqImp);      // base imponible general
+  const BIA = Math.max(0,rcm) + Math.max(0,gp);                   // base imponible del ahorro
+  // AÑADIDO (Mi Gestoría): reducción por tributación conjunta, primero a la general y el resto a la del ahorro
+  const redConj = s.conjunta ? Math.min(s.redConjunta ?? 3400, BIG + BIA) : 0;
+  const redConjG = Math.min(redConj, BIG), redConjA = redConj - redConjG;
+  const BLG = BIG - redConjG, BA = BIA - redConjA;
   const cuota = (escalaGen, minimo) => {
     const mg = Math.min(minimo, BLG), ma = Math.min(minimo-mg, BA);
     const half = x => escala(x, P.ahorro)/2;
@@ -218,7 +222,7 @@ function compute(over={}){
   const retAh = bk ? bk.ret : (s.retAh||0);
   const resultado = CL - RET - retAh - retResc;
   return { real, proj, projMonths, projPer, cert, certs, avg:{dev:avg("dev"),ss:avg("ss"),irpf:avg("irpf")}, tipoMedioIrpf, extraImp,
-    RIsal, resc, rescRed, rescSeguro, rescSeg, rescFuera, RI, RIcomp, SS, gastos, otros2000, RN, red, trabNeto, BLG, BA, otrasRentas,
+    RIsal, resc, rescRed, rescSeguro, rescSeg, rescFuera, RI, RIcomp, SS, gastos, otros2000, RN, red, trabNeto, BIG, BIA, redConj, redConjG, redConjA, BLG, BA, otrasRentas,
     inms, alqIng, alqNeto, alqRed, alqNetoRed, alqImp, rcm0, gp0, cross, compGP, compRCM, pendFut,
     cE, cA, cuotaInt, dedSmi, dedDI, dedEf, efi, estRest, bk, ventasInv, staking, CL, RET, retAh, retResc, resultado };
 }

@@ -24,9 +24,25 @@ partes = [
     bloque("function compute(", r"^}"),
 ]
 cuerpo = "\n\n".join(partes)
+
+# AÑADIDO de Mi Gestoría (fase 5d): reducción por tributación conjunta (art. 84.2.3º Ley IRPF, 3.400 €):
+# primero a la base imponible general y, lo que sobre, a la del ahorro. Solo si settings.conjunta.
+# En una individual no cambia nada (la reducción es 0).
+viejo = "  const BLG = Math.max(0, trabNeto + alqNetoRed + alqImp);\n  const BA = Math.max(0,rcm) + Math.max(0,gp);\n"
+assert cuerpo.count(viejo) == 1, "no encuentro las bases en compute()"
+cuerpo = cuerpo.replace(viejo, """  const BIG = Math.max(0, trabNeto + alqNetoRed + alqImp);      // base imponible general
+  const BIA = Math.max(0,rcm) + Math.max(0,gp);                   // base imponible del ahorro
+  // AÑADIDO (Mi Gestoría): reducción por tributación conjunta, primero a la general y el resto a la del ahorro
+  const redConj = s.conjunta ? Math.min(s.redConjunta ?? 3400, BIG + BIA) : 0;
+  const redConjG = Math.min(redConj, BIG), redConjA = redConj - redConjG;
+  const BLG = BIG - redConjG, BA = BIA - redConjA;
+""")
+viejo2 = "RN, red, trabNeto, BLG, BA, otrasRentas,"
+assert cuerpo.count(viejo2) == 1
+cuerpo = cuerpo.replace(viejo2, "RN, red, trabNeto, BIG, BIA, redConj, redConjG, redConjA, BLG, BA, otrasRentas,")
 salida = f"""// =====================================================================
 // Motor del IRPF de Mi Gestoría (Madrid)
-// COPIADO SIN CAMBIOS de Mi Renta con herramientas/extraer-motor.py.
+// COPIADO de Mi Renta con herramientas/extraer-motor.py (con un AÑADIDO: la reducción por tributación conjunta).
 // No editar a mano: cualquier cambio de cálculo se hace con su prueba (pruebas/).
 // =====================================================================
 (function (raiz) {{

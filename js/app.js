@@ -168,10 +168,28 @@ function conAlquileres(datos, decl, anio){
     pct:x.pct ?? 100, red:String(x.red ?? "0.5"), valor:x.valor || 0, imputacion:x.imputacion || 0 })));
   return d;
 }
+// Datos personales (apartado A): conjunta y mínimos por edad y discapacidad de cada uno
+function personasDe(decl){
+  if (Array.isArray(decl.personas) && decl.personas.length) return decl.personas;
+  const tit = alqDe(decl)?.data?.titulares || [];
+  const n = decl.tipo === "conjunta" ? 2 : 1;
+  return Array.from({ length:n }, (_, i) => ({ nombre:tit[i]?.nombre || (n === 1 ? decl.nombre : i ? "Cónyuge" : "Declarante"), nacimiento:"", disc:0, ayuda:false }));
+}
+function conPersonales(datos, decl, anio){
+  const pers = personasDe(decl), completos = window.MGMinimos.completos(decl.personas);
+  const mg = { conjunta:decl.tipo === "conjunta", completos, ...(completos ? window.MGMinimos.minimos(pers, anio) : {}) };
+  if (!mg.conjunta && !completos) return { datos, mg };
+  const d = JSON.parse(JSON.stringify(datos || {})); d.settings = { ...(d.settings || {}) };
+  if (mg.conjunta) d.settings.conjunta = true;
+  if (completos){ d.settings.minE = mg.estatal; d.settings.minA = mg.madrid; }
+  return { datos:d, mg };
+}
 function calculo(){
   const propios = sel.decl.anios[sel.anio], dc = alquileresDe(sel.decl, sel.anio);
   const datos = propios || (dc?.inmuebles?.length ? {} : undefined);
-  return { datos, c:Motor.calcular(conAlquileres(datos, sel.decl, sel.anio) || {}, sel.anio), soloAlquiler:!propios && !!datos };
+  const { datos:d2, mg } = conPersonales(conAlquileres(datos, sel.decl, sel.anio), sel.decl, sel.anio);
+  const c = Motor.calcular(d2 || {}, sel.anio); c.mg = mg;
+  return { datos, c, soloAlquiler:!propios && !!datos };
 }
 
 function pintarApp(){
@@ -181,7 +199,9 @@ function pintarApp(){
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.tab === sel.tab));
   const { datos, c, soloAlquiler } = calculo();
   const vista = $("#vista"), foco = document.activeElement?.id, abiertos = [...vista.querySelectorAll(".ap[open]")].map(d => d.id), y0 = window.scrollY;
-  const avisoConjunta = sel.decl.tipo === "conjunta" ? `<div class="aviso">👫 <b>Declaración conjunta:</b> de momento se calcula como una individual, sin la reducción de 3.400 € por tributación conjunta ni los mínimos por edad de cada uno. Tómalo como orientación; el cálculo de la conjunta llega en la fase 5.</div>` : "";
+  const avisoConjunta = sel.decl.tipo !== "conjunta" ? "" : c.mg?.completos
+    ? `<div class="aviso ok">👫 <b>Declaración conjunta:</b> se aplican la reducción de 3.400 € y el mínimo por edad y discapacidad de los dos (apartado A).</div>`
+    : `<div class="aviso">👫 <b>Declaración conjunta:</b> ya se aplica la reducción de 3.400 €. Pon en el apartado A la fecha de nacimiento de los dos para sumar su mínimo por edad y discapacidad.</div>`;
   if (sel.tab === "ajustes"){ vista.innerHTML = vistaAjustes(); conectarAjustes(vista); pintarBarra(datos, c); return; }
   if (sel.tab === "declaracion") vista.innerHTML = avisoConjunta + (soloAlquiler ? `<div class="aviso">De ${esc(sel.decl.nombre)} solo hay alquileres en ${sel.anio}. Sube en 📥 Documentos sus pensiones o nóminas y lo demás para completar la declaración.</div>` : "") + vistaDeclaracion(datos, c);
   else if (sel.tab === "documentos") vista.innerHTML = vistaDocumentos(datos, c);
@@ -197,7 +217,7 @@ function pintarApp(){
 }
 
 function totalAp(id, c){
-  return { trabajo:c.trabNeto, mobiliario:c.rcm0, inmobiliario:c.alqNetoRed + c.alqImp, ganancias:c.gp0, bases:c.BLG + c.BA, cuotas:c.cuotaInt, liquidacion:c.resultado }[id];
+  return { personales:c.mg?.completos ? c.mg.estatal : 0, trabajo:c.trabNeto, mobiliario:c.rcm0, inmobiliario:c.alqNetoRed + c.alqImp, ganancias:c.gp0, bases:c.BLG + c.BA, cuotas:c.cuotaInt, liquidacion:c.resultado }[id];
 }
 
 function vistaDeclaracion(datos, c){
@@ -412,6 +432,8 @@ const EDITABLES = {
   ],
 };
 function editorDe(ap, datos, c){
+  if (ap === "personales") return editorPersonas();
+  if (ap === "cuotas" && c.mg?.completos) return `<div class="editar"><div class="eyebrow">Mínimo personal</div><p class="muted" style="margin:6px 0 0">Se calcula solo con los datos personales del apartado A: <b class="num">${eur(c.mg.estatal)}</b> estatal y <b class="num">${eur(c.mg.madrid)}</b> de Madrid.</p></div>`;
   const campos = EDITABLES[ap]; if (!campos) return "";
   const s = { ...(datos?.settings || {}) }, hayExt = (datos?.bank?.files || []).length > 0;
   const html = campos.filter(f => !f.si || f.si(s)).map(f => {
@@ -423,7 +445,24 @@ function editorDe(ap, datos, c){
   }).join("");
   return `<div class="editar"><div class="eyebrow">✏️ Datos a mano</div><div class="campos">${html}</div></div>`;
 }
+function editorPersonas(){
+  const pers = personasDe(sel.decl);
+  return `<div class="editar"><div class="eyebrow">✏️ ${sel.decl.tipo === "conjunta" ? "Los dos cónyuges" : "Declarante"}</div>
+    ${pers.map((p, i) => `<div class="persona"><div class="campos">
+      <label>Nombre<input id="pp-${i}-nombre" data-pp="${i}" data-pk="nombre" value="${esc(p.nombre)}"></label>
+      <label>Fecha de nacimiento<input type="date" id="pp-${i}-nacimiento" data-pp="${i}" data-pk="nacimiento" value="${esc(p.nacimiento || "")}"></label>
+      <label>Grado de discapacidad reconocido (%)<input id="pp-${i}-disc" data-pp="${i}" data-pk="disc" inputmode="numeric" value="${+p.disc || ""}" placeholder="0 si no tiene"></label>
+      <label class="check-l"><input type="checkbox" id="pp-${i}-ayuda" data-pp="${i}" data-pk="ayuda"${p.ayuda ? " checked" : ""}> Necesita ayuda de otra persona o tiene movilidad reducida</label>
+    </div></div>`).join("")}
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Importes del Manual de Renta 2025. La edad que cuenta es la del 31 de diciembre.</p></div>`;
+}
 function conectarEdicion(v){
+  v.querySelectorAll("[data-pp]").forEach(el => el.onchange = () => {
+    const pers = JSON.parse(JSON.stringify(personasDe(sel.decl))), p = pers[+el.dataset.pp], k = el.dataset.pk;
+    p[k] = k === "ayuda" ? el.checked : k === "disc" ? Math.min(100, Math.max(0, parseInt(el.value) || 0)) : el.value.trim();
+    sel.decl.personas = pers; (sel.decl.editado ||= {})[sel.anio] ||= Date.now();
+    Datos.guardar(D); setTimeout(pintarApp, 0);
+  });
   v.querySelectorAll("[data-set]").forEach(el => el.onchange = () => cambiar((s, h) => {
     const k = el.dataset.set, t = el.dataset.tipo; let val;
     if (t === "check") val = el.checked;

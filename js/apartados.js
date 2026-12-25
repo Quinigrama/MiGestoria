@@ -6,8 +6,21 @@
 (function (raiz) {
 "use strict";
 const neg = v => v ? -v : 0;
+// Formato español con punto de miles también en números de 4 cifras
+const miles = v => { const [e, d] = Math.abs(v).toFixed(2).split("."); return (v < 0 ? "−" : "") + e.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + d; };
 
 const APARTADOS = [
+  { id:"personales", letra:"A", titulo:"Datos personales y mínimo personal",
+    origen:"Quién declara, fecha de nacimiento y discapacidad",
+    filas:c => {
+      const m = c.mg; if (!m) return [{ nota:"Sin datos personales." }];
+      if (!m.completos) return [{ nota:"Pon abajo la fecha de nacimiento" + (m.conjunta ? " de los dos" : "") + " para calcular el mínimo por edad y discapacidad. Mientras, se usa el mínimo general." }];
+      return [
+        ...m.detalle.map(d => ({ casilla:null, concepto:d.concepto, v:d.estatal, fuente:"Madrid: " + miles(d.madrid) + " €" })),
+        { casilla:null, concepto:"Mínimo personal y familiar (estatal)", v:m.estatal, total:true },
+        { casilla:null, concepto:"Mínimo personal y familiar (Comunidad de Madrid)", v:m.madrid, total:true },
+      ];
+    } },
   { id:"trabajo", letra:"B", titulo:"Rendimientos del trabajo",
     origen:"Nóminas y certificado de retenciones de la empresa",
     filas:c => [
@@ -60,9 +73,12 @@ const APARTADOS = [
   { id:"bases", letra:"G", titulo:"Bases imponibles y liquidables",
     origen:"Suma de los apartados anteriores",
     filas:c => [
-      { casilla:"0435", concepto:"Base imponible general", v:c.BLG },
-      { nota:"Sin reducciones de la base (aportaciones a planes de pensiones): la base liquidable general es igual a la imponible." },
+      { casilla:"0435", concepto:"Base imponible general", v:c.BIG ?? c.BLG },
+      c.redConjG ? { casilla:null, concepto:"Reducción por tributación conjunta", v:neg(c.redConjG) } : null,
+      c.redConj ? null : { nota:"Sin reducciones de la base (conjunta o planes de pensiones): la base liquidable general es igual a la imponible." },
       { casilla:null, concepto:"Base liquidable general", v:c.BLG, total:true },
+      c.redConjA ? { casilla:null, concepto:"Base imponible del ahorro", v:c.BIA } : null,
+      c.redConjA ? { casilla:null, concepto:"Resto de la reducción por conjunta", v:neg(c.redConjA) } : null,
       { casilla:"0510", concepto:"Base liquidable del ahorro", v:c.BA, total:true },
     ] },
   { id:"cuotas", letra:"H", titulo:"Cuotas íntegras y deducciones",

@@ -287,3 +287,8 @@ button.aviso.pend{display:block;width:100%;text-align:left;border:0;font:inherit
 .estado-drive.ok{color:var(--refund)}.estado-drive.err{color:var(--pay)}
 /* Cabecera del móvil: sin marca ni botón de instalar (está en Inicio y en Ajustes) para que quepa todo */
 @media (max-width:440px){.marca{display:none}.inst-cab{display:none!important}.quien{margin-right:auto}}
+
+/* ---------- Fase 5d: datos personales ---------- */
+.persona{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;background:#fff}
+.campos label.check-l{flex-direction:row;align-items:center;gap:8px;color:var(--ink);grid-column:1 / -1}
+.campos label.check-l input{width:auto}

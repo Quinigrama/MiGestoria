@@ -21,4 +21,5 @@ node probar-app.cjs --renta copia-renta.txt --alquiler copia-alquiler.json --fot
 ```
 
 Diferencias esperadas desde la fase 4: la vivienda habitual de los padres ya no resta gastos (antes salía un neto negativo en 2024 y 2025),
-y la declaración de los padres recibe sola sus alquileres. El valor catastral de un piso vacío se apunta a mano en sus datos.
+y la declaración de los padres recibe sola sus alquileres.
+Desde la fase 5d, una declaración conjunta lleva la reducción de 3.400 € y, con los datos personales, el mínimo por edad y discapacidad de los dos: su resultado ya no es el de una individual. El valor catastral de un piso vacío se apunta a mano en sus datos.
