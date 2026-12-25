@@ -451,7 +451,62 @@ function vistaMovs(){
   return `<div class="tarjeta"><div class="tit-fila"><h2>📒 Movimientos de ${y}</h2><span><button class="btn" data-nuevo-mov="ingreso">+ Ingreso</button> <button class="btn" data-nuevo-mov="gasto">+ Gasto</button></span></div>
     <label class="filtro">Piso <select id="filtro-piso"><option value="todos">Todos</option>${opciones(d.inmuebles.map(m => [m.id, m.alias]), nav.filtro)}</select></label>
     ${listaMovs(movs, d, nav.filtro === "todos")}
-    <p class="muted" style="font-size:14px;margin-bottom:0">Los extractos del banco y las facturas se suben en 📥 Documentos y llegan aquí solos (fase 5b).</p></div>`;
+    <p class="muted" style="font-size:14px;margin-bottom:0">Los extractos del banco y las facturas se suben en 📥 Documentos y llegan aquí solos, después de revisarlos.</p></div>`;
+}
+
+// ---------------------------------------------------------------- 📥 bandeja: documentos de los alquileres
+// La llama la pestaña Documentos con los archivos que no son de la renta (extractos y facturas).
+// Devuelve una línea por archivo para el registro; lo leído queda «por revisar» hasta que se guarda.
+async function recibir(archivos, c){
+  ctx = c; const x = u(); if (!x || !archivos.length) return [];
+  // La vivienda habitual no cuenta para la renta: sus recibos no se buscan en los extractos
+  const lectura = { ...x.data, inmuebles:x.data.inmuebles.filter(m => m.situacion !== "habitual") };
+  if (!lectura.inmuebles.length) return [];
+  const r = await MA.leerDocumentos(archivos, lectura);
+  const yaPend = new Set((x.pendientes || []).map(p => p.file?.hash).filter(Boolean));
+  const nuevas = r.propuestas.filter(p => !yaPend.has(p.file?.hash));
+  const alias = id => x.data.inmuebles.find(m => m.id === id)?.alias || "";
+  const lineas = [];
+  for (const o of r.res){
+    if (o.ya) lineas.push({ f:o.f, cls:"skip", txt:"ya estaba guardado en Alquileres: no lo vuelvo a leer." });
+    else if (o.error) lineas.push({ f:o.f, cls:"bad", txt:"no he podido leerlo: " + o.error });
+    else if (o.certIndice) lineas.push({ f:o.f, to:"Alquileres", txt:"es el certificado del índice de referencia: apunta el mínimo y el máximo en los datos del piso." });
+    else if (o.extracto){
+      if (!o.rel){ lineas.push({ f:o.f, alq:"sin", txt:"" }); continue; }
+      lineas.push({ f:o.f, to:"Alquileres · por revisar", txt:`${o.n} movimientos; ${o.rel} ${o.rel === 1 ? "parece" : "parecen"} de los pisos.` });
+    } else if (o.documento) lineas.push({ f:o.f, to:"Alquileres · por revisar", txt:o.imagen ? "es una foto: escribe tú el importe y la fecha." : `${o.importe ? eur(o.importe) : "sin importe claro"}${o.inm ? " · " + alias(o.inm) : ""}${o.dup ? " · coincide con un apunte que ya existe" : ""}.` });
+  }
+  // Un extracto sin nada de los pisos no se queda en la bandeja
+  const sinPisos = new Set(lineas.filter(l => l.alq === "sin").map(l => l.f));
+  x.pendientes = (x.pendientes || []).concat(nuevas.filter(p => !(p.origen === "extracto" && sinPisos.has(p.file?.name))));
+  if (r.conciliados) lineas.push({ f:"Recibos y cargos", to:"Alquileres", txt:`${r.conciliados} ${r.conciliados === 1 ? "recibo coincide" : "recibos coinciden"} con un cargo del banco: se adjunta${r.conciliados === 1 ? "" : "n"} a ese cargo, sin apuntarlo dos veces.` });
+  if (nuevas.length){ x.editado = Date.now(); nav.sub = "revisar"; }
+  return lineas;
+}
+
+function vistaRevisar(){
+  const x = u(), d = x.data, props = x.pendientes || [];
+  if (!props.length){ nav.sub = "inicio"; return vistaInicio(); }
+  const pisos = d.inmuebles.map(m => [m.id, m.alias]);
+  const fila = p => {
+    const cats = p.tipo === "ingreso" ? F.CATS_I : F.CATS_G.map(([k, l]) => [k, l]);
+    const nota = p.dup ? (p.accion === "adjuntar" ? "📎 se adjunta al apunte que ya existe" : "ya está apuntado: no se repite") : p.ignorada ? p.por : p.por ? "por " + p.por : "";
+    return `<li class="rev${p.incluir && p.accion !== "ignorar" ? " on" : ""}" data-pid="${p.pid}">
+      <label class="rev-chk"><input type="checkbox" data-rk="incluir"${p.incluir && p.accion !== "ignorar" ? " checked" : ""} aria-label="Guardar este apunte"></label>
+      <div class="rev-txt"><b>${esc(p.concepto)}</b><small class="muted">${F.fdate(p.fecha)}${p.file ? " · " + esc(p.file.name) : ""}${nota ? " · " + esc(nota) : ""}</small>
+        <div class="rev-sel"><select data-rk="inm" aria-label="Piso"><option value="">¿De qué piso?</option>${opciones(pisos, p.inm)}</select>
+          <select data-rk="cat" aria-label="Categoría">${opciones(cats, p.cat)}</select>
+          ${p.importe ? "" : `<input data-rk="importe" inputmode="decimal" placeholder="Importe" aria-label="Importe">`}</div></div>
+      <span class="num ${p.tipo === "gasto" ? "neg" : "pos"}">${p.importe ? (p.tipo === "gasto" ? "−" : "+") + eur(p.importe) : "—"}</span></li>`;
+  };
+  const marcados = props.filter(p => p.relevante || p.origen === "documento" || p.inm), otros = props.filter(p => !marcados.includes(p));
+  const n = props.filter(p => p.incluir && p.accion !== "ignorar").length;
+  return `<div class="tarjeta"><div class="tit-fila"><h2>📥 Por revisar <span class="cuenta">${props.length}</span></h2></div>
+    <p class="muted" style="margin:4px 0 10px">He propuesto el piso y la categoría de cada uno. Corrige lo que no esté bien (lo aprendo para la próxima) y pulsa Guardar.</p>
+    <ul class="revisar">${marcados.map(fila).join("")}</ul>
+    ${otros.length ? `<details class="mas-avisos"><summary>${otros.length} movimientos que no parecen de los pisos</summary><ul class="revisar">${otros.map(fila).join("")}</ul></details>` : ""}
+    <p class="error" id="rev-err" aria-live="polite"></p>
+    <div class="acciones-rev"><button class="btn" data-rev-descartar>Descartar todo</button><button class="btn pri" data-rev-guardar>Guardar ${n} ${n === 1 ? "apunte" : "apuntes"}</button></div></div>`;
 }
 
 // ---------------------------------------------------------------- entrada
@@ -459,8 +514,10 @@ function vista(c){
   ctx = c;
   if (!u()) return vistaAlta();
   const seg = `<div class="seg" role="tablist">${[["inicio", "Inicio"], ["pisos", "Pisos"], ["movs", "Movimientos"]].map(([k, t]) => `<button role="tab" data-sub="${k}" aria-selected="${nav.sub === k}">${t}</button>`).join("")}</div>`;
-  const cuerpo = nav.sub === "inicio" ? vistaInicio() : nav.sub === "movs" ? vistaMovs() : nav.piso ? vistaFicha() : vistaPisos();
-  return seg + cuerpo;
+  const np = (u().pendientes || []).length;
+  const pend = np && nav.sub !== "revisar" ? `<button class="aviso pend clic" data-sub="revisar">📥 Tienes <b>${np}</b> ${np === 1 ? "apunte" : "apuntes"} de los documentos por revisar ›</button>` : "";
+  const cuerpo = nav.sub === "revisar" ? vistaRevisar() : nav.sub === "inicio" ? vistaInicio() : nav.sub === "movs" ? vistaMovs() : nav.piso ? vistaFicha() : vistaPisos();
+  return seg + pend + cuerpo;
 }
 function conectar(v, c){
   ctx = c;
@@ -490,6 +547,24 @@ function conectar(v, c){
   on("[data-nuevo-tit]", () => editarTitular(null));
   on("[data-tit]", el => editarTitular(el.dataset.tit));
   on("[data-ir-decl]", () => ctx.irDeclaracion());
+  // Por revisar
+  v.querySelectorAll(".rev").forEach(li => li.addEventListener("change", e => {
+    const x = u(), p = x.pendientes.find(q => q.pid === li.dataset.pid), k = e.target.dataset.rk; if (!p) return;
+    if (k === "incluir"){ p.incluir = e.target.checked; if (p.incluir && p.accion === "ignorar"){ p.accion = "nuevo"; } }
+    else if (k === "inm"){ p.inm = e.target.value || null; p.incluir = !!p.inm; p.accion = "nuevo"; MA.revisarRepetido(x.data, x.pendientes, p); }
+    else if (k === "cat"){ p.cat = e.target.value; p.incluir = true; }
+    else if (k === "importe"){ p.importe = F.parseEs(e.target.value); }
+    x.editado = Date.now(); ctx.guardar();
+  }));
+  v.querySelector("[data-rev-guardar]")?.addEventListener("click", () => {
+    const x = u(), r = MA.guardarPropuestas(x.data, x.pendientes);
+    if (r.error){ v.querySelector("#rev-err").textContent = r.error; return; }
+    x.pendientes = []; nav.sub = "movs"; guardarAlq();
+  });
+  v.querySelector("[data-rev-descartar]")?.addEventListener("click", e => {
+    const b = e.currentTarget; if (!b.dataset.armado){ b.dataset.armado = "1"; b.textContent = "¿Seguro? Toca otra vez"; return; }
+    u().pendientes = []; nav.sub = "inicio"; guardarAlq();
+  });
   v.querySelector("#filtro-piso")?.addEventListener("change", e => ir({ filtro:e.target.value }));
   on("[data-aviso]", el => {
     const a = leer(G => G.avisos())[+el.dataset.aviso]; if (!a) return; const g = a.go || {}, d = datos();
@@ -500,5 +575,5 @@ function conectar(v, c){
     else if (g.tab === "contratos") { const m = d.inmuebles.find(x => a.titulo.startsWith(x.alias)); ir({ sub:"pisos", piso:m?.id, sec:"contrato" }); }
   });
 }
-window.MGAlquileres = { vista, conectar, nav };
+window.MGAlquileres = { vista, conectar, nav, recibir };
 })();

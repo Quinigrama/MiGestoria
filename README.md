@@ -16,7 +16,7 @@ Tu renta y tus alquileres en una sola app, al estilo del programa RENTA de Hacie
 4. ✅ Módulo de alquileres con sus cuentas, conectado a la declaración de cada titular (vasos comunicantes). Botón 📲 para instalar.
 5. En marcha:
    - ✅ 5a · Alquileres ordenado: Inicio (avisos y lo que deja cada piso), Pisos (ficha con Cuentas, Datos, Contrato, Movimientos y Amortización) y Movimientos; alta paso a paso y «Empezar desde cero».
-   - 5b · Bandeja única también para extractos y facturas de los alquileres.
+   - ✅ 5b · Bandeja única: los extractos de la cuenta de los pisos, recibos y facturas van a Alquileres · Por revisar, con piso y categoría propuestos (y lo aprende al corregir).
    - 5c · Ajustes: una copia de seguridad y un archivo en Drive.
    - 5d · Declaración conjunta (reducción de 3.400 € y mínimos por edad).
 

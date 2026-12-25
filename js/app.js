@@ -248,7 +248,7 @@ function vistaDocumentos(datos, c){
         <input type="file" id="f-docs" multiple accept=".pdf,.xlsx,.xls,.csv,.txt,.htm,.html,application/pdf" hidden>
         <span class="icono" aria-hidden="true">📄</span>
         <b>Arrastra aquí los documentos o toca para elegirlos</b>
-        <span class="muted">Nóminas, certificado de retenciones de la empresa, extractos de bancos y brókers (PDF, Excel o CSV), extractos de patrimonio y la hoja FIFO de ventas. Se reconocen solos y cada uno va a su sitio.</span>
+        <span class="muted">Nóminas, certificado de retenciones de la empresa, extractos de bancos y brókers (PDF, Excel o CSV), extractos de patrimonio y la hoja FIFO de ventas${alqDe(sel.decl) ? "; y de los alquileres, los extractos de la cuenta de los pisos, recibos y facturas" : ""}. Se reconocen solos y cada uno va a su sitio.</span>
       </label>
       <ul class="log" id="log-docs" aria-live="polite"></ul>
     </div>
@@ -308,6 +308,22 @@ async function subirDocs(archivos){
   log.innerHTML = `<li>Leyendo ${archivos.length} documento${archivos.length > 1 ? "s" : ""}…</li>`;
   try {
     const r = await Lec.subir(archivos, sel.decl.anios, sel.anio, { pedirClave });
+    // Bandeja única: lo que no es de la renta (y los extractos, que pueden traer movimientos de los pisos) va a Alquileres
+    if (alqDe(sel.decl)){
+      const paraAlq = archivos.filter(f => { const o = r.out.find(o => o.f === f.name); return !o || o.to === "Bancos" || /no sé qué documento|es una imagen/.test(o.txt || ""); });
+      const la = await window.MGAlquileres.recibir(paraAlq, ctxAlq(calculo().c));
+      const y = sel.anio, bank = r.anios[y]?.bank;
+      for (const l of la){
+        const i = r.out.findIndex(o => o.f === l.f);
+        if (l.alq === "sin") continue;                                   // extracto sin nada de los pisos: se queda solo en la renta
+        const deRenta = bank && bank.rows.some(row => row.file === l.f);
+        if (i >= 0 && r.out[i].to === "Bancos" && !deRenta && bank){     // extracto solo de los pisos: fuera de la renta
+          bank.files = bank.files.filter(x => x.name !== l.f); bank.all = (bank.all || []).filter(m => m.file !== l.f); r.out.splice(i, 1, l);
+        } else if (i >= 0 && r.out[i].cls === "bad") r.out.splice(i, 1, l);
+        else r.out.push(l);
+      }
+      Datos.guardar(D);
+    }
     // Los que van al mismo sitio sin nada que contar se juntan en una línea (12 nóminas = 1 línea)
     const juntos = {}, lineas = [];
     for (const o of r.out){ if (o.to && !o.txt && !o.cls){ (juntos[o.to] ||= []).push(o.f); } else lineas.push(o); }
@@ -321,7 +337,10 @@ async function subirDocs(archivos){
 function conectarDocumentos(v){
   const sol = v.querySelector("#soltar"); if (!sol) return;
   const f = v.querySelector("#f-docs");
-  if (ultimoLog){ v.querySelector("#log-docs").innerHTML = ultimoLog; }
+  if (ultimoLog){
+    v.querySelector("#log-docs").innerHTML = ultimoLog + ((alqDe(sel.decl)?.pendientes || []).length ? `<li class="ok"><button class="btn pri" id="ir-revisar">Revisar en Alquileres ›</button></li>` : "");
+    v.querySelector("#ir-revisar")?.addEventListener("click", () => { window.MGAlquileres.nav.sub = "revisar"; sel.tab = "alquileres"; pintarApp(); window.scrollTo(0, 0); });
+  }
   f.onchange = () => { const fs = [...f.files]; f.value = ""; subirDocs(fs); };
   sol.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); f.click(); } };
   ["dragenter", "dragover"].forEach(ev => sol.addEventListener(ev, e => { e.preventDefault(); sol.classList.add("encima"); }));

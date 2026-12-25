@@ -64,8 +64,16 @@ partes = [
     tramo("const CATS_G = [", "// ====================================================================="),
     bloque("function seguros(", r"^}"),
     bloque("function duplicado(", r"^}"),
-    bloque("const norm =", una_linea=True),
     tramo("const TIPOS_BIEN =", "function renderAmort("),
+    # Bandeja: leer extractos del banco y facturas, y proponer piso y categoría (fase 5b)
+    bloque("async function sha(", una_linea=True),
+    tramo("async function pdfLines(", "let bandeja = [], bandejaMsg"),
+    bloque("function dupFind(", r"^}"),
+    bloque("function propuesta(", r"^}"),
+    bloque("function ibiCuota(", r"^}"),
+    bloque("function recheckDup(", r"^}"),
+    bloque("function conciliar(", r"^}"),
+    bloque("function aprender(", r"^}"),
     tramo("function declaraciones(", "function paraMiRentaTodos("),
 ]
 cuerpo = "\n\n".join(partes)
@@ -91,7 +99,7 @@ salida = f"""// ================================================================
 // =====================================================================
 (function (raiz) {{
 "use strict";
-let db = null;
+@@CABECERA@@
 
 {cuerpo}
 
@@ -104,6 +112,7 @@ function paraDeclaracion(datos, anio){{ return con(datos, () => paraMiRenta(+ani
 // Años con movimientos
 function anios(datos){{ return con(datos, () => [...new Set(db.movs.map(x => +x.fecha?.slice(0, 4)).filter(Boolean))].sort()); }}
 
+@@BANDEJA@@
 // Para la interfaz: listas y funciones de Mi Alquiler, siempre llamadas dentro de con(datos, F => …)
 const F = {{ avisos, vigente, ctsOf, finContrato, actualizaciones, preaviso, amortInm, amortMuebles, bienesOf, estadoBien, duplicado, cuentas, seguros,
   catG, catLabel, nifOk, rcOk, fmt, eur, parseEs, fdate, fdateLong, daysTo, todayIso, uid, label, redOptsHtml, limiteRef, pr80Desde, pr80Aplica, bajoLimite,
@@ -114,10 +123,13 @@ function vacio(nombres){{
   return normalize({{ app:"miAlquiler", v:1, seed:false, updated:0, movs:[], arrastres:{{}}, reglas:[], reglasBanco:[], archivo:[], bienes:[], titulares:tit,
     declaracion:{{ tipo:tit.length > 1 ? "conjunta" : "individual", miembros:tit.map(t => t.id) }}, inmuebles:[], contratos:[] }});
 }}
-const MotorAlquiler = {{ cuentasPiso, paraDeclaracion, anios, conF, vacio, F, normalize:d => normalize(JSON.parse(JSON.stringify(d))) }};
+const MotorAlquiler = {{ cuentasPiso, paraDeclaracion, anios, conF, vacio, F, leerDocumentos, guardarPropuestas, revisarRepetido, normalize:d => normalize(JSON.parse(JSON.stringify(d))) }};
 raiz.MotorAlquiler = MotorAlquiler;
 if (typeof module !== "undefined" && module.exports) module.exports = MotorAlquiler;
 }})(typeof globalThis !== "undefined" ? globalThis : this);
 """
+import os
+pie = open(os.path.join(os.path.dirname(__file__), "motor-alquiler-bandeja.js"), encoding="utf-8").read().split("\n", 1)[1]
+salida = salida.replace("@@CABECERA@@", 'let db = null, bandeja = [];\nconst pid = () => "p-" + uid();\nconst needPdf = async () => {}, needXlsx = async () => {};   // en Mi Gestoría pdf.js y SheetJS ya están cargados').replace("@@BANDEJA@@", pie)
 open(dst, "w", encoding="utf-8").write(salida)
 print("motor de alquileres:", len(salida.splitlines()), "líneas")

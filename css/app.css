@@ -261,3 +261,17 @@ dialog.dlg-ancho{max-width:min(720px,96vw)}
 .chip input{margin-right:4px}
 .mas-avisos summary{cursor:pointer;color:var(--accent);font-weight:600;margin-top:10px;min-height:36px;display:flex;align-items:center}
 @media (max-width:520px){table.comparar{font-size:14px}.comparar td{padding:6px 3px}.comparar td:first-child{width:42%}}
+
+/* ---------- Fase 5b: por revisar ---------- */
+button.aviso.pend{display:block;width:100%;text-align:left;border:0;font:inherit;margin:0 0 12px;cursor:pointer}
+.revisar{list-style:none;margin:0;padding:0}
+.rev{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 4px;border-top:1px solid #E6ECEA;opacity:.65}
+.rev.on{opacity:1}
+.rev-chk input{width:22px;height:22px;margin-top:2px}
+.rev-txt b{display:block;font-weight:600;font-size:15px;word-break:break-word}
+.rev-txt small{display:block;font-size:13px}
+.rev-sel{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.rev-sel select,.rev-sel input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;max-width:100%;min-width:0;flex:1 1 140px;width:0}
+.rev .pos{color:var(--refund)}.rev .neg{color:var(--pay)}
+.acciones-rev{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}
+.alta input{font-family:var(--f-body)!important}

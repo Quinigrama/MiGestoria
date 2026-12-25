@@ -5,7 +5,9 @@
 // =====================================================================
 (function (raiz) {
 "use strict";
-let db = null;
+let db = null, bandeja = [];
+const pid = () => "p-" + uid();
+const needPdf = async () => {}, needXlsx = async () => {};   // en Mi Gestoría pdf.js y SheetJS ya están cargados
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -365,8 +367,6 @@ function duplicado(x){
   return db.movs.find(o => o.id !== x.id && o.inm === x.inm && o.tipo === x.tipo && Math.abs((+o.importe || 0) - (+x.importe || 0)) < 0.005 && o.fecha && Math.abs(toDate(o.fecha) - d0) <= 5 * 86400000);
 }
 
-const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-
 const TIPOS_BIEN = [["mueble","Mueble o electrodoméstico (10 %)"],["mejora","Mejora u obra en el inmueble (3 %)"],["instalacion","Instalación: caldera, aire, ascensor… (10 %)"],["otro","Otro"]];
 const COEF_DEF = { mueble:10, mejora:3, instalacion:10, otro:10 };
 const DAY = 86400000;
@@ -426,6 +426,378 @@ function amortInmAnio(m, y){
 const bienesOf = inm => (db.bienes || []).filter(b => b.inm === inm);
 function amortMuebles(m, y){ return Math.round(bienesOf(m.id).reduce((s, b) => s + amortBien(b, y), 0) * 100) / 100; }
 
+async function sha(blob){ try { const b = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()); return [...new Uint8Array(b)].slice(0,16).map(x => x.toString(16).padStart(2,"0")).join(""); } catch(e){ return ""; } }
+
+async function pdfLines(buf, password){
+  const pdf = await pdfjsLib.getDocument({ data:buf.slice(0), password }).promise;
+  const out = [];
+  for (let p = 1; p <= pdf.numPages; p++){
+    const page = await pdf.getPage(p), tc = await page.getTextContent(), rows = [];
+    for (const it of tc.items){
+      if (!it.str || !it.str.trim()) continue;
+      const x = it.transform[4], y = it.transform[5];
+      let r = rows.find(r => Math.abs(r.y - y) < 3);
+      if (!r){ r = { y, items:[] }; rows.push(r); }
+      r.items.push([Math.round(x * 10) / 10, Math.round((it.width || 0) * 10) / 10, it.str]);
+    }
+    rows.sort((a, b) => b.y - a.y);
+    for (const r of rows){ r.items.sort((a, b) => a[0] - b[0]); out.push(r.items); }
+  }
+  return out;
+}
+const parseAny = v => {
+  if (typeof v === "number") return v;
+  let s = String(v ?? "").replace(/[€\s ]|EUR/gi, ""); if (!s) return NaN;
+  const neg = /^-|-$|^\(.*\)$/.test(s); s = s.replace(/[()+\-]/g, "");
+  const c = s.lastIndexOf(","), d = s.lastIndexOf(".");
+  if (c > -1 && d > -1) s = c > d ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else if (c > -1) s = s.replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  const n = parseFloat(s); return isNaN(n) ? NaN : (neg ? -n : n);
+};
+const RE_DATE = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})(?!\d)|(\d{4})-(\d{2})-(\d{2})/;
+const MES3 = { ene:1, jan:1, feb:2, mar:3, abr:4, apr:4, may:5, jun:6, jul:7, ago:8, aug:8, sep:9, set:9, oct:10, nov:11, dic:12, dec:12 };
+const RE_DATE_TXT = /(?<![\d.,])(\d{1,2})\.?\s*(?:de\s+)?(ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|may(?:o)?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:tiembre)?|set(?:iembre)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)\.?(?![a-z])(?:,?\s*(?:de\s+)?(20\d{2}))?/i;
+// Fecha a ISO (aaaa-mm-dd)
+function getDateIso(t, defY){
+  const s = String(t ?? ""), m = s.match(RE_DATE);
+  if (m){
+    if (m[4]) return `${m[4]}-${m[5]}-${m[6]}`;
+    let y = m[3]; if (y.length === 2) y = "20" + y;
+    const d = +m[1], mo = +m[2]; if (d < 1 || d > 31 || mo < 1 || mo > 12) return "";
+    return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+  const n = s.match(RE_DATE_TXT);
+  if (n && +n[1] >= 1 && +n[1] <= 31){ const mo = MES3[n[2].slice(0, 3).toLowerCase()]; return `${n[3] || defY || curYear}-${String(mo).padStart(2, "0")}-${n[1].padStart(2, "0")}`; }
+  return "";
+}
+const RE_AMT = /(?<![\d.,])-?\d{1,3}(?:[.\s]\d{3})*,\d{1,2}(?![\d.,])|(?<![\d.,])-?\d+[.,]\d{1,2}(?![\d.,])/g;
+const cleanConcept = t => String(t).replace(RE_AMT, "").replace(new RegExp(RE_DATE.source, "g"), "").replace(new RegExp(RE_DATE_TXT.source, "gi"), "").replace(/\s{2,}/g, " ").trim().slice(0, 120);
+const fileYear = txt => { const c = {}; for (const m of String(txt).matchAll(/\b(20\d{2})\b/g)) c[m[1]] = (c[m[1]] || 0) + 1; const b = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return b ? +b[0] : curYear; };
+function lineAmounts(items){
+  const out = [];
+  items.forEach((it, i) => {
+    const s = String(it[2]), next = String(items[i + 1]?.[2] || "");
+    for (const m of s.matchAll(RE_AMT)){
+      const after = s.slice(m.index + m[0].length);
+      if (/^\s*%/.test(after) || (!after.trim() && /^\s*%/.test(next))) continue;
+      const n = parseAny(m[0]); if (!isNaN(n)) out.push({ n, c:it[0] + it[1] / 2, r:it[0] + it[1] });
+    }
+  });
+  return out;
+}
+const dist = (a, col) => col ? Math.min(Math.abs(a.c - col.c), Math.abs(a.r - col.r)) : Infinity;
+function headerCols(items, text){
+  const low = text.toLowerCase();
+  if (!/saldo|balance/.test(low) || !/importe|cantidad|abono|haber|cargo|debe|entrada|salida/.test(low) || text.match(RE_AMT)) return null;
+  const pos = re => { const it = items.find(i => re.test(String(i[2]).toLowerCase())); return it ? { c:it[0] + it[1] / 2, r:it[0] + it[1] } : null; };
+  return { imp:pos(/importe|cantidad/), abono:pos(/abono|haber|entrada/), cargo:pos(/cargo|debe|salida/), saldo:pos(/saldo|balance/) };
+}
+function pickAmount(am, cols){
+  const money = cols ? [["imp", cols.imp], ["abono", cols.abono], ["cargo", cols.cargo]].filter(x => x[1]) : [];
+  if (!money.length) return am.length >= 2 ? { n:am[am.length - 2].n, saldo:am[am.length - 1].n, dudoso:false } : { n:am[0].n, saldo:null, dudoso:false };
+  const dm = a => Math.min(...money.map(([, c]) => dist(a, c)));
+  const ds = a => cols.saldo ? dist(a, cols.saldo) : Infinity;
+  const cand = am.filter(a => dm(a) <= ds(a));
+  const best = (cand.length ? cand : am).reduce((b, a) => dm(a) < dm(b) ? a : b);
+  let n = best.n;
+  const which = money.reduce((b, x) => dist(best, x[1]) < dist(best, b[1]) ? x : b)[0];
+  if (which === "cargo" && cols.abono && n > 0) n = -n;
+  return { n, dudoso:!cand.length };
+}
+function movsFromItems(rawLines, defY){
+  let cols = null, last = null; const out = [];
+  const SKIP = /saldo (inicial|final|anterior|a fecha|al )|^\s*total|resumen|p[aá]gina \d|page \d/i;
+  for (const items of rawLines){
+    const text = items.map(i => i[2]).join("  ");
+    const h = headerCols(items, text); if (h){ cols = h; last = null; continue; }
+    const am = lineAmounts(items);
+    const fecha = getDateIso(items.slice(0, 2).map(i => i[2]).join(" "), defY);
+    if (!fecha){
+      if (!/[a-záéíóúñ]{3,}/i.test(text)) continue;
+      if (last && !am.length && text.length < 70 && last.concepto.length < 90 && !/p[aá]gina|page|iban|bic|saldo|fecha/i.test(text)) last.concepto = (last.concepto + " " + cleanConcept(text)).trim();
+      else last = null;
+      continue;
+    }
+    if (!am.length || SKIP.test(text)){ last = null; continue; }
+    const p = pickAmount(am, cols);
+    if (p.dudoso){ last = null; continue; }
+    last = { fecha, concepto:cleanConcept(text) || "Movimiento", importe:p.n };
+    out.push(last);
+  }
+  return out;
+}
+function tableCols(tab){
+  const low = r => r.map(c => String(c).toLowerCase().trim());
+  let hi = tab.findIndex(r => { const t = low(r); return t.some(c => /fecha|date/.test(c)) && t.some(c => /importe|amount|cantidad|abono|cargo|haber|debe|entrada|salida/.test(c)) && r.filter(c => String(c).trim()).length >= 3; });
+  if (hi < 0) return null;
+  const h = low(tab[hi]);
+  const ci = (re, ex = []) => h.findIndex((c, i) => re.test(c) && !ex.includes(i));
+  const cF = ci(/fecha|date/), cSaldo = ci(/saldo|balance/);
+  const cAmt = ci(/importe|amount|cantidad|^valor$/, [cSaldo]);
+  const cAbono = ci(/abono|haber|entrada|ingreso|credit/, [cSaldo]), cCargo = ci(/cargo|debe|salida|gasto|debit/, [cSaldo]);
+  let cTxt = ci(/concepto|descrip|detalle/, [cF]); if (cTxt < 0) cTxt = ci(/movimiento|operaci|tipo/, [cF, cAmt]);
+  if (cAmt < 0 && cAbono < 0 && cCargo < 0) return null;
+  const extra = h.map((c, i) => i).filter(i => /observ|m[aá]s datos|referencia|beneficiario|ordenante|remitente/.test(h[i]) && i !== cTxt);
+  // Lista de recibos domiciliados («Últimos recibos» de La Caixa): los importes vienen en positivo, pero son cargos
+  const cEmisor = h.findIndex(c => /^emisor/.test(c));
+  const recibos = cSaldo < 0 && cAbono < 0 && cCargo < 0 && (cEmisor >= 0 || /recibos/i.test(tab.slice(Math.max(0, hi - 5), hi).flat().join(" ")));
+  if (cEmisor >= 0 && cEmisor !== cTxt) extra.unshift(cEmisor);
+  return { hi, cF, cAmt, cAbono, cCargo, cTxt, extra, recibos };
+}
+// Cada hoja por su lado. Si varias hojas traen el mismo movimiento (por ejemplo, hojas de resumen copiadas del extracto),
+// cuenta una sola vez; dos movimientos iguales dentro de la misma hoja sí se mantienen
+function movsFromSheets(sheets, defY){
+  const out = [], visto = new Map();
+  sheets.forEach((t, hoja) => {
+    const ms = movsFromTable(t, defY) || [], aqui = new Map();
+    for (const m of ms){
+      m.hoja = hoja;
+      const k = m.fecha + "|" + m.importe.toFixed(2) + "|" + norm(m.concepto).slice(0, 24);
+      const n = (aqui.get(k) || 0) + 1; aqui.set(k, n);
+      if (n > (visto.get(k) || 0)){ visto.set(k, n); out.push(m); }
+    }
+  });
+  return out;
+}
+function movsFromTable(tab, defY){
+  const c = tableCols(tab); if (!c) return null;
+  const out = [];
+  for (const r of tab.slice(c.hi + 1)){
+    const fecha = getDateIso(c.cF >= 0 ? r[c.cF] : r.join(" "), defY); if (!fecha) continue;
+    let imp;
+    if (c.cAmt >= 0) imp = parseAny(r[c.cAmt]);
+    else { const a = c.cAbono >= 0 ? parseAny(r[c.cAbono]) : NaN, b = c.cCargo >= 0 ? parseAny(r[c.cCargo]) : NaN; imp = (isNaN(a) && isNaN(b)) ? NaN : (isNaN(a) ? 0 : Math.abs(a)) - (isNaN(b) ? 0 : Math.abs(b)); }
+    if (isNaN(imp) || !imp) continue;
+    if (c.recibos) imp = -Math.abs(imp);
+    const con = [c.cTxt >= 0 ? r[c.cTxt] : cleanConcept(r.join(" ")), ...c.extra.map(i => r[i])].map(x => String(x || "").trim()).filter(Boolean).join(" · ");
+    out.push({ fecha, concepto:con.slice(0, 160) || "Movimiento", importe:imp });
+  }
+  return out;
+}
+async function readFile(f){
+  const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+  const isSheet = /\.(csv|txt|xls|xlsx|ods)$/i.test(f.name);
+  if (isPdf){
+    await needPdf();
+    const items = await pdfLines(await f.arrayBuffer());
+    return { kind:"pdf", items, lines:items.map(it => it.map(i => i[2]).join("  ")) };
+  }
+  if (isSheet){
+    await needXlsx();
+    let wb;
+    if (/\.(csv|txt)$/i.test(f.name)){
+      const buf = await f.arrayBuffer(); let txt;
+      try { txt = new TextDecoder("utf-8", { fatal:true }).decode(buf); } catch(e){ txt = new TextDecoder("windows-1252").decode(buf); }
+      wb = XLSX.read(txt, { type:"string", raw:true });
+    } else wb = XLSX.read(await f.arrayBuffer(), { type:"array", cellDates:true, dateNF:"dd/mm/yyyy" });
+    const sheets = wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, raw:false, defval:"", dateNF:"dd/mm/yyyy" })).filter(t => t.length);
+    const table = sheets.flat();
+    return { kind:"sheet", table, sheets, lines:table.map(r => r.join("  ")) };
+  }
+  if (/^image\//.test(f.type)) return { kind:"image", lines:[] };
+  throw new Error("formato no admitido (usa PDF, Excel, CSV o una foto)");
+}
+
+// --- Reconocimiento: qué es, de qué piso y de qué categoría ---
+const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const KW = [
+  ["ibi", /\bibi\b|\bi b i\b|bienes inmuebles|contribucion urbana|impuesto sobre bienes|gestrisam|recaudacion (municipal|ejecutiva)|agencia tributaria madrid|suma gestion tributaria|ayuntamiento/],
+  ["tasas", /basura|residuos|tasa de paso|\bvado\b|tasa recogida/],
+  ["comunidad", /comunidad|\bcdad\b|\bcmdad\b|\bccpp\b|cuota comunid|propietarios|administracion de fincas|admon fincas|adm fincas|recibo de fincas|\bcom prop\b|^c ?p [a-z]/],
+  ["seguro", /seguro|poliza|mapfre|\baxa\b|allianz|mutua|generali|ocaso|santalucia|santa lucia|\breale\b|linea directa|zurich|\bcaser\b|liberty|catalana occidente|segurcaixa|helvetia|pelayo|\bfiatc\b|plus ultra/],
+  ["intereses", /intereses? (del? )?(prestamo|hipoteca)|liquidacion (de )?(prestamo|hipoteca)|cuota (de )?(prestamo|hipoteca)/],
+  ["suministros", /iberdrola|endesa|naturgy|holaluz|totalenergies|canal de isabel|\bemasa\b|aguas de|electricidad|gas natural|\bluz\b|suministro/],
+  ["juridico", /abogad|procurador|bufete|desahucio/],
+  ["formalizacion", /inmobiliaria|honorarios (de )?(alquiler|arrendamiento)/],
+  ["servicios", /gestoria|asesoria|administrador/],
+  ["reparacion", /reparacion|averia|fontaner|electricista|cerrajer|pintura|reforma|caldera|revision (de )?gas|persiana|albanil|mantenimiento/],
+  ["mueble", /media ?markt|el corte ingles|ikea|conforama|electrodomestic|lavadora|frigorifico|lavavajillas|microondas|televisor|calefactor|\bsofa\b|colchon/]
+];
+const RENTA_KW = /alquiler|\brenta\b|mensualidad|arrendamiento|arrendatari/;
+const STOP = new Set(["calle","avenida","avda","plaza","paseo","camino","carretera","piso","puerta","bajo","izquierda","derecha","escalera","numero","madrid","malaga","espana","recibo","transferencia","traspaso","adeudo","cargo","abono","pago","favor","cuenta","fecha","valor"]);
+const words = s => norm(s).split(" ").filter(w => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w));
+function detectCat(txt, tipo){
+  const t = norm(txt);
+  if (tipo === "ingreso") return /ibi|comunidad|repercut/.test(t) && !RENTA_KW.test(t) ? "repercutido" : "renta";
+  for (const [k, re] of KW) if (re.test(t)) return k;
+  return null;
+}
+const STOP_REGLA = new Set(["inmediata","concepto","del","las","los","por","para","con"]);
+function ruleKey(concepto){ return norm(concepto).split(" ").filter(w => w.length >= 3 && !/\d/.test(w) && !STOP.has(w) && !STOP_REGLA.has(w)).slice(0, 4).join(" "); }
+// Reglas que escribes tú: si el concepto contiene un texto, va a tal piso y categoría (o no se declara)
+function reglaManual(txt, tipo){
+  const t = " " + norm(txt) + " ";
+  return (db.reglasBanco || []).filter(r => r.texto && (!r.tipo || r.tipo === tipo) && t.includes(" " + norm(r.texto) + " "))
+    .sort((a, b) => norm(b.texto).length - norm(a.texto).length)[0] || null;
+}
+// Regla aprendida para un concepto. Si el mismo concepto va a pisos distintos (dos IBI del mismo ayuntamiento),
+// decide el importe más parecido; si no se parece ninguno, no se arriesga
+function ruleFor(txt, importe){
+  const t = " " + norm(txt) + " ";
+  const ok = (db.reglas || []).filter(r => r.key && r.key.split(" ").every(w => t.includes(" " + w + " ")));
+  if (!ok.length) return null;
+  const top = Math.max(...ok.map(r => r.key.length)), best = ok.filter(r => r.key.length === top);
+  if (new Set(best.map(r => r.inm)).size === 1) return best[0];
+  const near = best.filter(r => r.importe && importe && Math.abs(r.importe - importe) / r.importe <= 0.15).sort((a, b) => Math.abs(a.importe - importe) - Math.abs(b.importe - importe));
+  return near[0] || null;
+}
+function detectInm(txt){
+  const t = norm(txt), tt = " " + t + " ", raw = String(txt).toUpperCase().replace(/\s/g, "");
+  const tw = t.split(" ").filter(x => x.length >= 6);
+  const has = w => tt.includes(" " + w + " ") || (w.length >= 7 && tw.some(x => x.length < w.length && w.startsWith(x)));
+  const scores = db.inmuebles.map(m => {
+    let s = 0, why = "";
+    const rc = (m.rc || "").toUpperCase();
+    if (rc && raw.includes(rc)){ s += 100; why = "referencia catastral"; }
+    else if (rc.length >= 14 && raw.includes(rc.slice(0, 14))){ s += 60; why = "referencia catastral"; }
+    const dir = words(m.direccion), al = words(m.alias);
+    const hitD = dir.filter(has).length, hitA = al.filter(has).length;
+    if (hitD){ s += 15 * hitD; why ||= "dirección"; }
+    if (hitA){ s += 12 * hitA; why ||= "nombre del piso"; }
+    if (m.cp && new RegExp("\\b" + m.cp + "\\b").test(t)){ s += 8; why ||= "código postal"; }
+    for (const c of ctsOf(m)) for (const q of c.inquilinos){ const ap = words(q.nombre); const h = ap.filter(w => tt.includes(" " + w + " ")).length; if (h && (h >= Math.min(2, ap.length) || RENTA_KW.test(t))){ s += 25 * h; why ||= "inquilino"; } }
+    return { m, s, why };
+  }).sort((a, b) => b.s - a.s);
+  const [a, b] = scores;
+  if (a && a.s >= 12 && (!b || a.s >= b.s * 1.5 + 5)) return { inm:a.m.id, why:a.why };
+  return { inm:null, why:"" };
+}
+// Para un recibo o una factura: importe total, fecha, NIF del emisor y número
+function docData(lines, defY){
+  const exclNif = new Set([...db.titulares.map(t => t.nif), ...db.contratos.flatMap(c => c.inquilinos.map(q => q.nif))].filter(Boolean));
+  const BAD = /valor catastral|base liquidable|base imponible|bonificaci|reducci[oó]n|tipo de gravamen|valor de referencia|\biva\b\s*\d|cuota (integra|íntegra)|superficie|%/i;
+  const GOOD = /total|a pagar|importe|l[ií]quido|cuota|deuda|cargo|recibo|pagado/i;
+  let best = null, fallback = null;
+  for (const l of lines){
+    const ams = [...String(l).matchAll(RE_AMT)].map(m => parseAny(m[0])).filter(n => !isNaN(n) && Math.abs(n) > 0);
+    if (!ams.length) continue;
+    if (BAD.test(l) && !/total/i.test(l)) continue;
+    const v = Math.max(...ams.map(Math.abs));
+    if (GOOD.test(l)){ const pr = /total (a pagar|factura|recibo|importe)|importe total|total$|a pagar/i.test(l) ? 3 : /total/i.test(l) ? 2 : 1; if (!best || pr > best.pr || (pr === best.pr && v > best.v)) best = { v, pr }; }
+    fallback = v;
+  }
+  const text = lines.join("\n");
+  let fecha = "";
+  for (const l of lines) if (/fecha (de )?(emisi|factura|expedici|cargo|pago|recibo|adeudo)/i.test(l)){ fecha = getDateIso(l, defY); if (fecha) break; }
+  if (!fecha) for (const l of lines){ fecha = getDateIso(l, defY); if (fecha) break; }
+  const nifs = [...text.toUpperCase().matchAll(/\b([ABCDEFGHJNPQRSUVW][-\s]?\d{7}[0-9A-J]|\d{8}[A-Z]|[XYZ]\d{7}[A-Z])\b/g)].map(m => m[1].replace(/[-\s]/g, "")).filter(n => !exclNif.has(n));
+  const fra = (text.match(/(?:factura|fra\.?|n[º°o]\.?\s*(?:de\s*)?(?:factura|recibo)|n[uú]mero(?: de)? (?:factura|recibo))\s*(?:n[º°o]\.?|num\.?|:)?\s*([A-Z0-9][A-Z0-9\/\-.]{3,})/i) || [])[1] || "";
+  const ej = (text.match(/ejercicio\s*(20\d{2})/i) || [])[1];
+  return { importe:best ? best.v : fallback, fecha, nif:nifs[0] || "", factura:fra, ejercicio:ej ? +ej : null };
+}
+
+// --- Certificado informativo de referencia de precios de alquiler (Ministerio de Vivienda) ---
+const esCertIndice = t => /certificado informativo de referencia de precios de alquiler|rango de valores del alquiler de vivienda/i.test(t);
+function leerCertIndice(t){
+  const rango = t.match(/entre\s+([\d.]+,\d{2})\s+y\s+([\d.]+,\d{2})\s+euros/i);
+  const fe = t.match(/fecha de generaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i);
+  const ten = t.match(/residencial tensionado\s*:?\s*(s[ií]|no)\b/i);
+  return { rc:(t.toUpperCase().replace(/\s/g, " ").match(RE_RC) || [""])[0], min:rango ? parseAny(rango[1]) : null, max:rango ? parseAny(rango[2]) : null,
+    fecha:fe ? getDateIso(fe[1]) : todayIso(), tensionada:ten ? /^s/i.test(ten[1]) : false,
+    sup:+((t.match(/superficie construida\s*:?\s*(\d+)/i) || [])[1] || 0) || null, informe:(t.match(/id\.?\s*informe\s*:?\s*([0-9a-f-]{20,})/i) || [])[1] || "" };
+}
+async function importarCertIndice(t, f, hash){
+  const c = leerCertIndice(t);
+  if (!c.max) return `${f.name}: es un certificado del índice de referencia, pero no he encontrado el rango de precios.`;
+  let m = c.rc && db.inmuebles.find(x => x.rc === c.rc || (x.accesorios || []).some(a => a.rc === c.rc));
+  let por = m ? "referencia catastral" : "";
+  if (!m){ const di = detectInm(t); m = di.inm ? iById(di.inm) : null; por = di.why; }
+  const guardar = async inm => {
+    if (!inm.rc && c.rc) inm.rc = c.rc;
+    inm.indice = { min:c.min, max:c.max, fecha:c.fecha, tensionada:c.tensionada, sup:c.sup, informe:c.informe };
+    const d = { id:"d-" + uid(), name:f.name, type:f.type || "application/pdf", size:f.size, hash, added:todayIso(), kind:"certificado" };
+    await IDB.put(d.id, f); (inm.docs ||= []).push(d);
+    save();
+    const ct = vigente(inm);
+    return `${f.name}: índice de referencia de ${inm.alias}, de ${eur(c.min)} a ${eur(c.max)} al mes${c.tensionada ? " (zona tensionada)" : ""}.` + (ct?.renta ? (ct.renta <= c.max ? ` La renta (${eur(ct.renta)}) está por debajo del límite ✅` : ` ⚠️ La renta (${eur(ct.renta)}) está por encima del límite.`) : "");
+  };
+  if (m) return guardar(m);
+  // No sé de qué piso es: lo pregunto
+  return new Promise(ok => {
+    openDlg("¿De qué inmueble es?", `<p class="note">Certificado del índice de referencia${c.rc ? ` (ref. catastral ${esc(c.rc)})` : ""}: de ${eur(c.min)} a ${eur(c.max)} al mes.</p>
+      <label class="field">Inmueble<select id="ci-inm">${db.inmuebles.map(x => `<option value="${x.id}">${esc(x.alias)}</option>`).join("")}</select></label>`, () => { guardar(iById(val("ci-inm"))).then(ok); });
+    $("dlg").addEventListener("close", () => setTimeout(() => ok(`${f.name}: certificado del índice de referencia.`), 50), { once:true });
+  });
+}
+// --- Bandeja en curso (en memoria hasta que pulses «Guardar») ---
+
+function dupFind(p, days){
+  const d0 = toDate(p.fecha); if (!d0 || !p.importe) return null;
+  const near = o => o.inm === p.inm && o.tipo === p.tipo && Math.abs((+o.importe || 0) - p.importe) < 0.005 && o.fecha && Math.abs(toDate(o.fecha) - d0) <= days * 86400000;
+  const inDb = db.movs.find(near); if (inDb) return { where:"db", id:inDb.id, x:inDb };
+  // Dos movimientos iguales en la misma hoja del mismo extracto son dos movimientos de verdad (dos meses pagados el mismo día)
+  const misma = o => o.origen === "extracto" && p.origen === "extracto" && o.file && o.file === p.file && (o.hoja ?? 0) === (p.hoja ?? 0);
+  const inB = bandeja.find(o => o.pid !== p.pid && o.accion === "nuevo" && !misma(o) && near(o)); if (inB) return { where:"lote", id:inB.pid, x:inB };
+  return null;
+}
+
+function propuesta(base){
+  const p = { pid:pid(), incluir:true, accion:"nuevo", nif:"", factura:"", ...base };
+  const txt = [p.concepto, p.texto || ""].join(" ");
+  const man = p.origen === "extracto" ? reglaManual(p.concepto, p.tipo) : null;
+  if (man){
+    p.inm = man.inm || null; p.cat = man.cat || (p.tipo === "ingreso" ? "renta" : "otros"); p.por = "tu regla «" + man.texto + "»"; p.relevante = true;
+    if (man.ignorar){ p.incluir = false; p.ignorada = true; p.por = "tu regla «" + man.texto + "»: no se declara"; }
+    return ibiCuota(p);
+  }
+  const regla = ruleFor(p.concepto, p.importe);
+  if (regla){ p.inm = regla.inm; p.cat = regla.cat; p.por = "regla aprendida"; }
+  else {
+    const di = detectInm(txt); p.inm = di.inm; p.por = di.why;
+    p.cat = detectCat(txt, p.tipo);
+  }
+  if (!p.inm && db.inmuebles.length === 1) p.inm = db.inmuebles[0].id;
+  // De un extracto solo marco lo que sé de qué piso es: en una cuenta personal hay muchos recibos de casa que no son de los pisos
+  p.relevante = p.origen === "extracto" ? !!(regla || p.inm && (p.cat || p.tipo === "ingreso"))
+    : !!(regla || p.cat && (p.tipo === "gasto" || p.inm) || (p.tipo === "ingreso" && (p.inm || RENTA_KW.test(norm(txt)))));
+  p.cat ||= p.tipo === "ingreso" ? "renta" : "otros";
+  return ibiCuota(p);
+}
+
+function ibiCuota(p){
+  if (p.origen !== "extracto" || p.cat !== "ibi" || !p.inm) return p;
+  const m = String(p.concepto).match(/pagado a cuenta:?\s*([\d.]+,\d{2}).*?cuota:?\s*([\d.]+,\d{2})/i);
+  if (m){ const cuota = parseAny(m[2]); if (cuota > p.importe){ p.cargado = p.importe; p.importe = cuota; p.concepto = `IBI: cuota del año ${eur(cuota)} (${eur(parseAny(m[1]))} pagados a cuenta y ${eur(p.cargado)} en este recibo) · ` + p.concepto; } }
+  return p;
+}
+
+function recheckDup(p){
+  if (!p.inm || p.accion === "ignorar" && !p.dup) { p.dup = null; return; }
+  const dup = dupFind(p, p.origen === "documento" ? 25 : 5);
+  p.dup = dup;
+  if (dup && p.accion === "nuevo") p.accion = p.origen === "documento" ? "adjuntar" : "ignorar";
+}
+
+function conciliar(){
+  let n = 0;
+  for (const d of bandeja.filter(p => p.origen === "documento" && p.importe && p.accion !== "ignorar" && !(p.dup && p.dup.where === "db"))){
+    const d0 = toDate(d.fecha);
+    const cargo = bandeja.filter(e => e.origen === "extracto" && e.tipo === d.tipo && Math.abs(e.importe - d.importe) < 0.005 && (!e.inm || !d.inm || e.inm === d.inm) && d0 && Math.abs(toDate(e.fecha) - d0) <= 25 * 86400000 && !(e.dup && e.dup.where === "db"))
+      .sort((a, b) => Math.abs(toDate(a.fecha) - d0) - Math.abs(toDate(b.fecha) - d0))[0];
+    if (!cargo) continue;
+    if (!cargo.inm && d.inm){ cargo.inm = d.inm; cargo.por = "por el " + (d.cat === "ibi" ? "recibo del IBI" : "documento"); }
+    if (d.cat && (cargo.cat === "otros" || !cargo.relevante)) cargo.cat = d.cat;
+    cargo.incluir = true; cargo.relevante = true; cargo.accion = "nuevo"; cargo.dup = null;
+    if (!cargo.nif && d.nif) cargo.nif = d.nif; if (!cargo.factura && d.factura) cargo.factura = d.factura;
+    d.inm ||= cargo.inm;
+    d.dup = { where:"lote", id:cargo.pid, x:cargo }; d.accion = "adjuntar";
+    n++;
+  }
+  return n;
+}
+
+function aprender(p){
+  if (p.origen !== "extracto" || !p.inm) return;
+  const cambiado = (p.inm0 !== undefined && p.inm0 !== p.inm) || (p.cat0 !== undefined && p.cat0 !== p.cat);
+  if (!cambiado) return;
+  const key = ruleKey(p.concepto); if (!key || key.split(" ").length < 2) return;
+  db.reglas ||= [];
+  const mismo = db.reglas.find(r => r.key === key && r.inm === p.inm);
+  if (mismo){ mismo.cat = p.cat; mismo.importe = p.importe; mismo.n = (mismo.n || 0) + 1; return; }
+  db.reglas.push({ id:"r-" + uid(), key, inm:p.inm, cat:p.cat, importe:p.importe, n:1 });
+}
+
 function declaraciones(){
   const d = db.declaracion;
   if (d.tipo === "conjunta"){ const ms = d.miembros.filter(tById); return [{ id:"conjunta", nombre:"Declaración conjunta" + (ms.length ? " · " + ms.map(t => tById(t).nombre).join(" y ") : ""), miembros:ms }]; }
@@ -466,6 +838,75 @@ function paraDeclaracion(datos, anio){ return con(datos, () => paraMiRenta(+anio
 // Años con movimientos
 function anios(datos){ return con(datos, () => [...new Set(db.movs.map(x => +x.fecha?.slice(0, 4)).filter(Boolean))].sort()); }
 
+// ---- Bandeja (fase 5b): lo mismo que procesar() y guardarBandeja() de Mi Alquiler, sin la página ----
+// Lee documentos y devuelve propuestas de apuntes (sin guardar nada)
+async function leerDocumentos(archivos, datos){
+  db = normalize(JSON.parse(JSON.stringify(datos))); bandeja = [];
+  const res = [], ya = new Set([...(db.archivo || []).map(a => a.hash), ...db.movs.flatMap(x => (x.docs || []).map(d => d.hash))].filter(Boolean));
+  try {
+    for (const f of archivos){
+      const hash = await sha(f);
+      if (hash && ya.has(hash)){ res.push({ f:f.name, ya:true }); continue; }
+      let r; try { r = await readFile(f); } catch (e){ res.push({ f:f.name, error:e.message }); continue; }
+      const joined = r.lines.join(" "), defY = fileYear(joined);
+      if (esCertIndice(joined)){ res.push({ f:f.name, certIndice:true }); continue; }
+      const movs = r.kind === "sheet" ? movsFromSheets(r.sheets || [r.table], defY) : r.kind === "pdf" ? movsFromItems(r.items, defY) : [];
+      if (movs.length >= 3){
+        const file = { id:"d-" + uid(), name:f.name, type:f.type, size:f.size, hash, added:todayIso(), kind:"extracto" };
+        let n = 0, rel = 0;
+        for (const m of movs){
+          const p = propuesta({ origen:"extracto", file, hoja:m.hoja ?? 0, fecha:m.fecha, concepto:m.concepto, importe:Math.round(Math.abs(m.importe) * 100) / 100, tipo:m.importe < 0 ? "gasto" : "ingreso" });
+          if (!p.relevante) p.incluir = false;
+          p.inm0 = p.inm; p.cat0 = p.cat;
+          bandeja.push(p); recheckDup(p); n++; if (p.relevante) rel++;
+        }
+        res.push({ f:f.name, extracto:true, n, rel });
+      } else {
+        const d = r.kind === "image" ? { importe:null, fecha:"", nif:"", factura:"" } : docData(r.lines, defY);
+        const tit0 = cleanConcept(r.lines.find(l => /recibo|factura|impuesto|liquidaci|p[oó]liza|justificante/i.test(l)) || f.name.replace(/\.[a-z0-9]+$/i, ""));
+        const emisor = cleanConcept((r.lines[0] || "").replace(/\b(CIF|NIF)\b.*$/i, "")).replace(/\s*-\s*$/, "");
+        const titulo = (emisor && emisor !== tit0 && !norm(tit0).includes(norm(emisor)) ? emisor + " · " + tit0 : tit0).slice(0, 90);
+        const file = { id:"d-" + uid(), name:f.name, type:f.type, size:f.size, hash, added:todayIso(), kind:"documento" };
+        const p = propuesta({ origen:"documento", file, texto:joined.slice(0, 4000), fecha:d.fecha || todayIso(), concepto:titulo || f.name, importe:d.importe ? Math.round(d.importe * 100) / 100 : null, tipo:"gasto", nif:d.nif, factura:d.factura });
+        p.incluir = true; p.inm0 = p.inm; p.cat0 = p.cat;
+        if (d.ejercicio && p.cat === "ibi") p.concepto = `IBI ${d.ejercicio}${titulo && !/ibi/i.test(titulo) ? " · " + titulo : ""}`;
+        bandeja.push(p); recheckDup(p);
+        res.push({ f:f.name, documento:true, importe:p.importe, inm:p.inm, imagen:r.kind === "image", dup:!!p.dup });
+      }
+    }
+    const conciliados = conciliar();
+    return { propuestas:bandeja, res, conciliados };
+  } finally { db = null; bandeja = []; }
+}
+// Guarda en los datos (los cambia) las propuestas marcadas; devuelve cuántos apuntes y justificantes
+function guardarPropuestas(datos, props){
+  db = datos; bandeja = props;
+  try {
+    const sel = props.filter(p => p.incluir && p.accion !== "ignorar");
+    const falta = sel.find(p => !p.inm || !p.importe || !p.fecha);
+    if (falta) return { error:`Falta ${!falta.inm ? "el piso" : !falta.importe ? "el importe" : "la fecha"} en «${falta.concepto}».` };
+    const creado = new Map(); let nuevos = 0, adj = 0;
+    const meta = f => ({ id:f.id, name:f.name, type:f.type, size:f.size, hash:f.hash, added:f.added });
+    for (const p of sel.filter(p => p.accion === "nuevo")){
+      const x = { id:"g-" + uid(), tipo:p.tipo, inm:p.inm, cat:p.cat, fecha:p.fecha, importe:p.importe, concepto:p.concepto, proveedor:"", nif:p.nif || "", factura:p.factura || "", notas:"", origen:p.origen, fuente:p.file?.name || "", docs:[] };
+      if (p.origen === "documento") x.docs.push(meta(p.file));
+      db.movs.push(x); creado.set(p.pid, x); nuevos++; aprender(p);
+    }
+    for (const p of sel.filter(p => p.accion === "adjuntar" && p.dup)){
+      const x = p.dup.where === "db" ? db.movs.find(o => o.id === p.dup.id) : creado.get(p.dup.id);
+      if (!x) continue;
+      (x.docs ||= []).push(meta(p.file)); if (!x.nif && p.nif) x.nif = p.nif; if (!x.factura && p.factura) x.factura = p.factura; adj++;
+    }
+    db.archivo ||= [];
+    const files = new Map(); for (const p of props) if (p.origen === "extracto") files.set(p.file.id, p.file);
+    for (const f of files.values()){ if (db.archivo.some(a => a.hash && a.hash === f.hash)) continue; db.archivo.push({ ...meta(f), kind:"extracto", year:+(props.find(p => p.file.id === f.id)?.fecha || "").slice(0, 4) || null }); }
+    return { nuevos, adj };
+  } finally { db = null; bandeja = []; }
+}
+// Vuelve a mirar repetidos de una propuesta tras cambiarle el piso o el importe
+function revisarRepetido(datos, props, p){ db = datos; bandeja = props; try { recheckDup(p); } finally { db = null; bandeja = []; } }
+
+
 // Para la interfaz: listas y funciones de Mi Alquiler, siempre llamadas dentro de con(datos, F => …)
 const F = { avisos, vigente, ctsOf, finContrato, actualizaciones, preaviso, amortInm, amortMuebles, bienesOf, estadoBien, duplicado, cuentas, seguros,
   catG, catLabel, nifOk, rcOk, fmt, eur, parseEs, fdate, fdateLong, daysTo, todayIso, uid, label, redOptsHtml, limiteRef, pr80Desde, pr80Aplica, bajoLimite,
@@ -476,7 +917,7 @@ function vacio(nombres){
   return normalize({ app:"miAlquiler", v:1, seed:false, updated:0, movs:[], arrastres:{}, reglas:[], reglasBanco:[], archivo:[], bienes:[], titulares:tit,
     declaracion:{ tipo:tit.length > 1 ? "conjunta" : "individual", miembros:tit.map(t => t.id) }, inmuebles:[], contratos:[] });
 }
-const MotorAlquiler = { cuentasPiso, paraDeclaracion, anios, conF, vacio, F, normalize:d => normalize(JSON.parse(JSON.stringify(d))) };
+const MotorAlquiler = { cuentasPiso, paraDeclaracion, anios, conF, vacio, F, leerDocumentos, guardarPropuestas, revisarRepetido, normalize:d => normalize(JSON.parse(JSON.stringify(d))) };
 raiz.MotorAlquiler = MotorAlquiler;
 if (typeof module !== "undefined" && module.exports) module.exports = MotorAlquiler;
 })(typeof globalThis !== "undefined" ? globalThis : this);
